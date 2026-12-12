@@ -3,30 +3,35 @@
 namespace App\Controllers\Teacher;
 
 use App\Controllers\BaseController;
+use App\Models\EventModel;
+use App\Models\KycDocumentModel;
+use App\Models\RegistrationModel;
 use App\Services\EventPassService;
+use CodeIgniter\HTTP\RequestInterface;
+use CodeIgniter\HTTP\ResponseInterface;
+use Psr\Log\LoggerInterface;
 
 class ParticipantController extends BaseController
 {
+    protected EventModel $eventModel;
+    protected RegistrationModel $registrationModel;
+    protected KycDocumentModel $kycDocumentModel;
+
+    public function initController(RequestInterface $request, ResponseInterface $response, LoggerInterface $logger)
+    {
+        parent::initController($request, $response, $logger);
+        $this->eventModel        = new EventModel($this->db);
+        $this->registrationModel = new RegistrationModel($this->db);
+        $this->kycDocumentModel  = new KycDocumentModel($this->db);
+    }
+
     public function index(): string
     {
-        $eventId = (int) ($this->request->getGet('event_id') ?: 0);
+        $eventId       = (int) ($this->request->getGet('event_id') ?: 0);
+        $events        = $this->eventModel->getAllActiveEvents();
+        $registrations = $this->registrationModel->getForParticipantReview($eventId);
 
-        $events = $this->db->table('events')->where('deleted_at IS NULL', null, false)->orderBy('created_at', 'DESC')->get()->getResultArray();
-        $b = $this->db->table('registrations r')
-            ->select('r.*, e.title AS event_title, u.name AS student_name, u.email AS student_email, u.department, c.name AS college_name, t.team_name, t.team_code, k.id AS kyc_id, k.full_name_on_id, k.college_id_number, k.original_filename, k.verification_status AS doc_status')
-            ->join('events e', 'e.id = r.event_id')
-            ->join('users u', 'u.id = r.user_id')
-            ->join('colleges c', 'c.id = r.college_id', 'left')
-            ->join('teams t', 't.id = r.team_id', 'left')
-            ->join('kyc_documents k', 'k.registration_id = r.id', 'left');
-
-        if ($eventId > 0) {
-            $b->where('r.event_id', $eventId);
-        }
-
-        $registrations = $b->orderBy('r.created_at', 'DESC')->get()->getResultArray();
-
-        return $this->render('teacher/participants', [
+        return $this->appTemplate('teacher/participants', [
             'pageTitle'     => 'Participant Registrations & KYC Review',
             'pageSubtitle'  => 'Verify student College ID cards, approve registrations, and issue QR Event Passes',
             'events'        => $events,
@@ -37,32 +42,18 @@ class ParticipantController extends BaseController
 
     public function approve(int $registrationId)
     {
-        $reg = $this->db->table('registrations')->where('id', $registrationId)->get()->getRowArray();
+        $reg = $this->registrationModel->find($registrationId);
         if (! $reg) {
             return redirect()->back()->with('error', 'Registration not found.');
         }
 
         $now = date('Y-m-d H:i:s');
-        $this->db->transStart();
-        $this->db->table('registrations')->where('id', $registrationId)->update([
-            'kyc_status'      => 'verified',
-            'approval_status' => 'approved',
-            'approved_by'     => $this->currentUserId(),
-            'approved_at'     => $now,
-            'updated_at'      => $now,
-        ]);
-
-        $this->db->table('kyc_documents')->where('registration_id', $registrationId)->update([
-            'verification_status' => 'approved',
-            'verified_by'         => $this->currentUserId(),
-            'verified_at'         => $now,
-            'updated_at'          => $now,
-        ]);
-
-        if (! empty($reg['team_id'])) {
-            $this->db->table('teams')->where('id', $reg['team_id'])->update(['status' => 'approved', 'updated_at' => $now]);
-        }
-        $this->db->transComplete();
+        $this->kycDocumentModel->approveRegistrationAndKyc(
+            $registrationId,
+            ! empty($reg['team_id']) ? (int) $reg['team_id'] : null,
+            $this->currentUserId(),
+            $now
+        );
 
         $pass = (new EventPassService($this->db))->generateForRegistration($registrationId);
         $this->audit->log('registration.approve', 'registrations', 'Approved registration #' . $registrationId, 'registrations', $registrationId);
@@ -80,7 +71,7 @@ class ParticipantController extends BaseController
 
     public function reject(int $registrationId)
     {
-        $reg = $this->db->table('registrations')->where('id', $registrationId)->get()->getRowArray();
+        $reg = $this->registrationModel->find($registrationId);
         if (! $reg) {
             return redirect()->back()->with('error', 'Registration not found.');
         }
@@ -88,19 +79,7 @@ class ParticipantController extends BaseController
         $reason = trim((string) $this->request->getPost('reason')) ?: 'KYC verification rejected by coordinator';
         $now    = date('Y-m-d H:i:s');
 
-        $this->db->table('registrations')->where('id', $registrationId)->update([
-            'kyc_status'       => 'rejected',
-            'approval_status'  => 'rejected',
-            'rejection_reason' => $reason,
-            'updated_at'       => $now,
-        ]);
-        $this->db->table('kyc_documents')->where('registration_id', $registrationId)->update([
-            'verification_status' => 'rejected',
-            'verified_by'         => $this->currentUserId(),
-            'verified_at'         => $now,
-            'remarks'             => $reason,
-            'updated_at'          => $now,
-        ]);
+        $this->kycDocumentModel->rejectRegistrationAndKyc($registrationId, $this->currentUserId(), $reason, $now);
 
         $this->audit->log('registration.reject', 'registrations', 'Rejected registration #' . $registrationId . ': ' . $reason, 'registrations', $registrationId);
         $this->notifier->send((int) $reg['user_id'], 'Registration / KYC Rejected', 'Reason: ' . $reason, 'warning', (int) $reg['event_id'], '/student/teams');
@@ -110,7 +89,7 @@ class ParticipantController extends BaseController
 
     public function viewKycFile(int $kycId)
     {
-        $kyc = $this->db->table('kyc_documents')->where('id', $kycId)->get()->getRowArray();
+        $kyc = $this->kycDocumentModel->find($kycId);
         if (! $kyc) {
             return $this->response->setStatusCode(404)->setBody('KYC file not found.');
         }

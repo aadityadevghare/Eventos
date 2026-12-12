@@ -311,12 +311,27 @@ body {
     #lab3dContainer {
         height: 320px !important;
     }
-    .ds-chatbot-panel {
-        right: 12px;
-        left: 12px;
+    .ds-chatbot-panel,
+    .ds-chatbot-panel.expanded {
+        right: 10px;
+        left: 10px;
         width: auto;
-        bottom: 82px;
-        height: 70vh;
+        max-width: none;
+        bottom: 80px;
+        height: min(74vh, calc(100dvh - 104px));
+    }
+    .ds-chatbot-fab {
+        right: 14px;
+        bottom: 14px;
+        width: 50px;
+        height: 50px;
+    }
+}
+
+@media (max-height: 640px) {
+    .ds-chatbot-panel {
+        bottom: 76px;
+        height: calc(100vh - 96px);
     }
 }
 

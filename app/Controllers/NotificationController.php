@@ -2,19 +2,26 @@
 
 namespace App\Controllers;
 
+use App\Models\NotificationModel;
+use CodeIgniter\HTTP\RequestInterface;
+use CodeIgniter\HTTP\ResponseInterface;
+use Psr\Log\LoggerInterface;
+
 class NotificationController extends BaseController
 {
+    protected NotificationModel $notificationModel;
+
+    public function initController(RequestInterface $request, ResponseInterface $response, LoggerInterface $logger)
+    {
+        parent::initController($request, $response, $logger);
+        $this->notificationModel = new NotificationModel($this->db);
+    }
+
     public function index(): string
     {
-        $userId = $this->currentUserId();
-        $items  = $this->db->table('notifications')
-            ->where('user_id', $userId)
-            ->orderBy('created_at', 'DESC')
-            ->limit(100)
-            ->get()
-            ->getResultArray();
+        $items = $this->notificationModel->getForUser($this->currentUserId(), 100);
 
-        return $this->render('notifications/index', [
+        return $this->appTemplate('notifications/index', [
             'pageTitle'     => 'Notification Center',
             'pageSubtitle'  => 'All event updates, approvals, deadlines, lab seats, and result alerts',
             'notifications' => $items,
@@ -23,18 +30,13 @@ class NotificationController extends BaseController
 
     public function markRead(int $id)
     {
-        $this->db->table('notifications')
-            ->where(['id' => $id, 'user_id' => $this->currentUserId()])
-            ->update(['is_read' => 1, 'read_at' => date('Y-m-d H:i:s')]);
-
+        $this->notificationModel->markReadForUser($id, $this->currentUserId());
         return redirect()->back();
     }
 
     public function markAllRead()
     {
-        $this->db->table('notifications')
-            ->where(['user_id' => $this->currentUserId(), 'is_read' => 0])
-            ->update(['is_read' => 1, 'read_at' => date('Y-m-d H:i:s')]);
+        $this->notificationModel->markAllReadForUser($this->currentUserId());
 
         if ($this->request->isAJAX()) {
             return $this->jsonOk();

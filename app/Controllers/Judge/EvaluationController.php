@@ -3,27 +3,35 @@
 namespace App\Controllers\Judge;
 
 use App\Controllers\BaseController;
+use App\Models\EvaluationRubricModel;
+use App\Models\EventRoundModel;
+use App\Models\JudgeAssignmentModel;
+use App\Models\ProjectSubmissionModel;
+use CodeIgniter\HTTP\RequestInterface;
+use CodeIgniter\HTTP\ResponseInterface;
+use Psr\Log\LoggerInterface;
 
 class EvaluationController extends BaseController
 {
+    protected JudgeAssignmentModel $judgeAssignmentModel;
+    protected EvaluationRubricModel $rubricModel;
+    protected EventRoundModel $roundModel;
+    protected ProjectSubmissionModel $submissionModel;
+
+    public function initController(RequestInterface $request, ResponseInterface $response, LoggerInterface $logger)
+    {
+        parent::initController($request, $response, $logger);
+        $this->judgeAssignmentModel = new JudgeAssignmentModel($this->db);
+        $this->rubricModel          = new EvaluationRubricModel($this->db);
+        $this->roundModel           = new EventRoundModel($this->db);
+        $this->submissionModel      = new ProjectSubmissionModel($this->db);
+    }
+
     public function index(): string
     {
-        $judgeId = $this->currentUserId();
+        $assignments = $this->judgeAssignmentModel->getBlindAssignmentsForJudge($this->currentUserId());
 
-        // STRICT BLIND QUERY: Only anonymous code & project technical details
-        $assignments = $this->db->table('judge_assignments ja')
-            ->select('ja.id, ja.event_id, ja.round_id, ja.submission_id, ja.assignment_status, ja.assigned_at, ja.completed_at, e.title AS event_title, r.round_number, r.round_name, r.max_marks, ps.anonymous_eval_code, ps.project_title, ef.total_score')
-            ->join('events e', 'e.id = ja.event_id')
-            ->join('event_rounds r', 'r.id = ja.round_id')
-            ->join('project_submissions ps', 'ps.id = ja.submission_id')
-            ->join('evaluation_feedback ef', 'ef.assignment_id = ja.id', 'left')
-            ->where('ja.judge_user_id', $judgeId)
-            ->orderBy('ja.assignment_status', 'ASC')
-            ->orderBy('r.round_number', 'ASC')
-            ->get()
-            ->getResultArray();
-
-        return $this->render('judge/evaluations', [
+        return $this->appTemplate('judge/evaluations', [
             'pageTitle'    => 'Blind Evaluation Queue',
             'pageSubtitle' => 'Evaluate assigned projects anonymously using configured round rubrics',
             'assignments'  => $assignments,
@@ -32,54 +40,23 @@ class EvaluationController extends BaseController
 
     public function evaluate(int $assignmentId)
     {
-        $judgeId = $this->currentUserId();
-
-        // STRICT BLIND QUERY: Never select user_id, team_id, college_id, or any personal info!
-        $assignment = $this->db->table('judge_assignments ja')
-            ->select('ja.id, ja.event_id, ja.round_id, ja.submission_id, ja.assignment_status, ja.assigned_at, ja.completed_at, e.title AS event_title, r.round_number, r.round_name, r.max_marks AS round_max_marks, r.rubric_id, ps.anonymous_eval_code, ps.project_title, ps.project_description, ps.problem_statement, ps.proposed_solution, ps.github_repo_url, ps.extra_repo_urls')
-            ->join('events e', 'e.id = ja.event_id')
-            ->join('event_rounds r', 'r.id = ja.round_id')
-            ->join('project_submissions ps', 'ps.id = ja.submission_id')
-            ->where(['ja.id' => $assignmentId, 'ja.judge_user_id' => $judgeId])
-            ->get()
-            ->getRowArray();
+        $judgeId    = $this->currentUserId();
+        $assignment = $this->judgeAssignmentModel->getBlindAssignmentDetail($assignmentId, $judgeId);
 
         if (! $assignment) {
             return redirect()->to(base_url('judge/evaluations'))->with('error', 'Evaluation assignment not found or unauthorized.');
         }
 
-        $rubricId = $assignment['rubric_id'];
-        if (! $rubricId) {
-            $fallback = $this->db->table('evaluation_rubrics')->where('is_template', 1)->get()->getRowArray();
-            $rubricId = $fallback['id'] ?? null;
-        }
+        $rubricId = $assignment['rubric_id'] ?: $this->rubricModel->getDefaultTemplateId();
+        $criteria = $rubricId ? $this->rubricModel->getCriteria((int) $rubricId) : [];
 
-        $criteria = [];
-        if ($rubricId) {
-            $criteria = $this->db->table('rubric_criteria')
-                ->where('rubric_id', $rubricId)
-                ->orderBy('sort_order', 'ASC')
-                ->get()
-                ->getResultArray();
-        }
+        $existingScores = $this->judgeAssignmentModel->getExistingScoresMap($assignmentId);
+        $feedback       = $this->judgeAssignmentModel->getFeedbackByAssignment($assignmentId);
+        $lock           = $this->judgeAssignmentModel->getLockByAssignment($assignmentId);
+        $isLocked       = ($lock && (int) $lock['is_locked'] === 1) || $assignment['assignment_status'] === 'submitted';
+        $files          = $this->submissionModel->getFilesForSubmission((int) $assignment['submission_id'], true);
 
-        $existingScores = [];
-        foreach ($this->db->table('evaluation_scores')->where('assignment_id', $assignmentId)->get()->getResultArray() as $sc) {
-            $existingScores[(int) $sc['criterion_id']] = $sc;
-        }
-
-        $feedback = $this->db->table('evaluation_feedback')->where('assignment_id', $assignmentId)->get()->getRowArray();
-        $lock     = $this->db->table('evaluation_locks')->where('assignment_id', $assignmentId)->get()->getRowArray();
-        $isLocked = ($lock && (int) $lock['is_locked'] === 1) || $assignment['assignment_status'] === 'submitted';
-
-        $files = $this->db->table('submission_files')
-            ->select('id, file_type, original_filename, file_size, version_number')
-            ->where('submission_id', $assignment['submission_id'])
-            ->orderBy('id', 'DESC')
-            ->get()
-            ->getResultArray();
-
-        return $this->render('judge/evaluate_form', [
+        return $this->appTemplate('judge/evaluate_form', [
             'pageTitle'      => 'Blind Evaluation: ' . $assignment['anonymous_eval_code'],
             'pageSubtitle'   => $assignment['event_title'] . ' — ' . $assignment['round_name'],
             'assignment'     => $assignment,
@@ -94,29 +71,21 @@ class EvaluationController extends BaseController
     public function submit(int $assignmentId)
     {
         $judgeId    = $this->currentUserId();
-        $assignment = $this->db->table('judge_assignments')
-            ->where(['id' => $assignmentId, 'judge_user_id' => $judgeId])
-            ->get()
-            ->getRowArray();
+        $assignment = $this->judgeAssignmentModel->findForJudge($assignmentId, $judgeId);
 
         if (! $assignment) {
             return redirect()->to(base_url('judge/evaluations'))->with('error', 'Unauthorized evaluation assignment.');
         }
 
-        $lock = $this->db->table('evaluation_locks')->where('assignment_id', $assignmentId)->get()->getRowArray();
+        $lock = $this->judgeAssignmentModel->getLockByAssignment($assignmentId);
         if (($lock && (int) $lock['is_locked'] === 1) || $assignment['assignment_status'] === 'submitted') {
             $this->audit->log('evaluation.tamper_blocked', 'security', "Blocked modification attempt on locked evaluation assignment #{$assignmentId}", 'judge_assignments', $assignmentId);
             return redirect()->to(base_url('judge/evaluate/' . $assignmentId))->with('error', 'This evaluation is locked and cannot be edited unless reopened by an authorized coordinator.');
         }
 
-        $round    = $this->db->table('event_rounds')->where('id', $assignment['round_id'])->get()->getRowArray();
-        $rubricId = $round['rubric_id'] ?? null;
-        if (! $rubricId) {
-            $fallback = $this->db->table('evaluation_rubrics')->where('is_template', 1)->get()->getRowArray();
-            $rubricId = $fallback['id'] ?? null;
-        }
-
-        $criteria = $this->db->table('rubric_criteria')->where('rubric_id', $rubricId)->get()->getResultArray();
+        $round    = $this->roundModel->find((int) $assignment['round_id']);
+        $rubricId = ($round['rubric_id'] ?? null) ?: $this->rubricModel->getDefaultTemplateId();
+        $criteria = $rubricId ? $this->rubricModel->getCriteria((int) $rubricId) : [];
         if ($criteria === []) {
             return redirect()->back()->with('error', 'No scoring rubric criteria configured for this round.');
         }
@@ -153,11 +122,6 @@ class EvaluationController extends BaseController
             ];
         }
 
-        $this->db->transStart();
-
-        $this->db->table('evaluation_scores')->where('assignment_id', $assignmentId)->delete();
-        $this->db->table('evaluation_scores')->insertBatch($scoreRows);
-
         $fbPayload = [
             'assignment_id'    => $assignmentId,
             'submission_id'    => (int) $assignment['submission_id'],
@@ -172,36 +136,7 @@ class EvaluationController extends BaseController
             'updated_at'       => $now,
         ];
 
-        $existingFb = $this->db->table('evaluation_feedback')->where('assignment_id', $assignmentId)->get()->getRowArray();
-        if ($existingFb) {
-            $this->db->table('evaluation_feedback')->where('id', $existingFb['id'])->update($fbPayload);
-        } else {
-            $fbPayload['created_at'] = $now;
-            $this->db->table('evaluation_feedback')->insert($fbPayload);
-        }
-
-        $this->db->table('judge_assignments')->where('id', $assignmentId)->update([
-            'assignment_status' => 'submitted',
-            'completed_at'      => $now,
-        ]);
-
-        if ($lock) {
-            $this->db->table('evaluation_locks')->where('id', $lock['id'])->update([
-                'is_locked'  => 1,
-                'locked_at'  => $now,
-                'updated_at' => $now,
-            ]);
-        } else {
-            $this->db->table('evaluation_locks')->insert([
-                'assignment_id' => $assignmentId,
-                'is_locked'     => 1,
-                'locked_at'     => $now,
-                'created_at'    => $now,
-                'updated_at'    => $now,
-            ]);
-        }
-
-        $this->db->transComplete();
+        $this->judgeAssignmentModel->submitAndLockEvaluation($assignmentId, $scoreRows, $fbPayload, $lock, $now);
 
         $this->audit->log('evaluation.submit_lock', 'evaluations', "Judge submitted & locked evaluation assignment #{$assignmentId} (Total: {$totalScore})", 'judge_assignments', $assignmentId);
 
@@ -210,13 +145,12 @@ class EvaluationController extends BaseController
 
     public function downloadAnonymousFile(int $assignmentId, int $fileId)
     {
-        $judgeId = $this->currentUserId();
-        $assign  = $this->db->table('judge_assignments')->where(['id' => $assignmentId, 'judge_user_id' => $judgeId])->get()->getRowArray();
+        $assign = $this->judgeAssignmentModel->findForJudge($assignmentId, $this->currentUserId());
         if (! $assign) {
             return $this->response->setStatusCode(403)->setBody('Unauthorized.');
         }
 
-        $file = $this->db->table('submission_files')->where(['id' => $fileId, 'submission_id' => $assign['submission_id']])->get()->getRowArray();
+        $file = $this->submissionModel->findSubmissionFile($fileId, (int) $assign['submission_id']);
         if (! $file) {
             return $this->response->setStatusCode(404)->setBody('File not found.');
         }

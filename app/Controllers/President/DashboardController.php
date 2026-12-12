@@ -3,24 +3,30 @@
 namespace App\Controllers\President;
 
 use App\Controllers\BaseController;
+use App\Models\AuditLogModel;
+use App\Models\EventModel;
+use App\Models\JudgeAssignmentModel;
+use CodeIgniter\HTTP\RequestInterface;
+use CodeIgniter\HTTP\ResponseInterface;
+use Psr\Log\LoggerInterface;
 
 class DashboardController extends BaseController
 {
+    protected EventModel $eventModel;
+    protected JudgeAssignmentModel $assignmentModel;
+    protected AuditLogModel $auditModel;
+
+    public function initController(RequestInterface $request, ResponseInterface $response, LoggerInterface $logger)
+    {
+        parent::initController($request, $response, $logger);
+        $this->eventModel      = new EventModel($this->db);
+        $this->assignmentModel = new JudgeAssignmentModel($this->db);
+        $this->auditModel      = new AuditLogModel($this->db);
+    }
+
     public function index(): string
     {
-        $collegeId = $this->currentCollegeId();
-
-        $eventQuery = $this->db->table('events e')
-            ->select('e.*, ec.name AS category_name, u.name AS coordinator_name, (SELECT COUNT(*) FROM registrations r WHERE r.event_id = e.id AND r.approval_status = "approved") AS participant_count, (SELECT COALESCE(SUM(ee.amount), 0) FROM event_expenses ee WHERE ee.event_id = e.id AND ee.deleted_at IS NULL) AS total_expense')
-            ->join('event_categories ec', 'ec.id = e.category_id', 'left')
-            ->join('users u', 'u.id = e.created_by', 'left')
-            ->where('e.deleted_at IS NULL', null, false);
-
-        if ($collegeId) {
-            $eventQuery->where('e.college_id', $collegeId);
-        }
-
-        $events = $eventQuery->orderBy('e.start_date', 'DESC')->get()->getResultArray();
+        $events = $this->eventModel->getPresidentDashboardEvents($this->currentCollegeId());
 
         $stats = [
             'total_events'    => count($events),
@@ -30,28 +36,16 @@ class DashboardController extends BaseController
             'total_expenses'  => array_sum(array_column($events, 'total_expense')),
         ];
 
-        $eventIds = array_column($events, 'id');
-        $evalStats = ['total' => 0, 'completed' => 0];
-        if ($eventIds !== []) {
-            $evalStats['total']     = $this->db->table('judge_assignments')->whereIn('event_id', $eventIds)->countAllResults();
-            $evalStats['completed'] = $this->db->table('judge_assignments')->whereIn('event_id', $eventIds)->where('assignment_status', 'submitted')->countAllResults();
-        }
+        $eventIds  = array_column($events, 'id');
+        $evalStats = $this->assignmentModel->getStatsByEvents($eventIds);
 
-        $recentActivities = $this->db->table('audit_logs a')
-            ->select('a.*, u.name AS actor_name')
-            ->join('users u', 'u.id = a.user_id', 'left')
-            ->orderBy('a.created_at', 'DESC')
-            ->limit(8)
-            ->get()
-            ->getResultArray();
-
-        return $this->render('president/dashboard', [
+        return $this->appTemplate('president/dashboard', [
             'pageTitle'        => 'College President Dashboard',
             'pageSubtitle'     => 'Executive overview of college events, evaluations, participation, and budgets',
             'stats'            => $stats,
             'evalStats'        => $evalStats,
             'events'           => $events,
-            'recentActivities' => $recentActivities,
+            'recentActivities' => $this->auditModel->getRecentWithActor(8),
         ]);
     }
 }

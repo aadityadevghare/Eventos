@@ -3,32 +3,37 @@
 namespace App\Controllers\Admin;
 
 use App\Controllers\BaseController;
+use App\Models\CollegeModel;
+use App\Models\RoleModel;
+use App\Models\UserModel;
+use CodeIgniter\HTTP\RequestInterface;
+use CodeIgniter\HTTP\ResponseInterface;
+use Psr\Log\LoggerInterface;
 
 class UserController extends BaseController
 {
+    protected UserModel $userModel;
+    protected RoleModel $roleModel;
+    protected CollegeModel $collegeModel;
+
+    public function initController(RequestInterface $request, ResponseInterface $response, LoggerInterface $logger)
+    {
+        parent::initController($request, $response, $logger);
+        $this->userModel    = new UserModel($this->db);
+        $this->roleModel    = new RoleModel($this->db);
+        $this->collegeModel = new CollegeModel($this->db);
+    }
+
     public function index(): string
     {
         $roleFilter = (string) $this->request->getGet('role');
-        $builder    = $this->db->table('users u')
-            ->select('u.*, r.name AS role_name, r.display_name AS role_display, c.name AS college_name')
-            ->join('roles r', 'r.id = u.role_id')
-            ->join('colleges c', 'c.id = u.college_id', 'left')
-            ->where('u.deleted_at IS NULL', null, false);
 
-        if ($roleFilter !== '') {
-            $builder->where('r.name', $roleFilter);
-        }
-
-        $users    = $builder->orderBy('u.created_at', 'DESC')->get()->getResultArray();
-        $roles    = $this->db->table('roles')->orderBy('id', 'ASC')->get()->getResultArray();
-        $colleges = $this->db->table('colleges')->where('is_active', 1)->orderBy('name', 'ASC')->get()->getResultArray();
-
-        return $this->render('admin/users', [
+        return $this->appTemplate('admin/users', [
             'pageTitle'    => 'User & Role Account Management',
             'pageSubtitle' => 'Create, edit, activate/deactivate, and assign roles across colleges',
-            'users'        => $users,
-            'roles'        => $roles,
-            'colleges'     => $colleges,
+            'users'        => $this->userModel->getUsersWithRoleAndCollege($roleFilter),
+            'roles'        => $this->roleModel->getAllOrdered(),
+            'colleges'     => $this->collegeModel->getActiveList(),
             'roleFilter'   => $roleFilter,
         ]);
     }
@@ -47,9 +52,9 @@ class UserController extends BaseController
             return redirect()->back()->withInput()->with('error', implode(' ', $this->validator->getErrors()));
         }
 
-        $now       = date('Y-m-d H:i:s');
-        $email     = strtolower(trim((string) $this->request->getPost('email')));
-        $username  = trim((string) $this->request->getPost('username'));
+        $now      = date('Y-m-d H:i:s');
+        $email    = strtolower(trim((string) $this->request->getPost('email')));
+        $username = trim((string) $this->request->getPost('username'));
         if ($username === '') {
             $username = preg_replace('/[^a-z0-9_]/', '', strtolower(explode('@', $email)[0])) . '_' . random_int(10, 99);
         }
@@ -57,8 +62,7 @@ class UserController extends BaseController
         $roleId    = (int) $this->request->getPost('role_id');
         $collegeId = $this->request->getPost('college_id') ? (int) $this->request->getPost('college_id') : null;
 
-        $this->db->transStart();
-        $this->db->table('users')->insert([
+        $newId = $this->userModel->createUserWithRole([
             'college_id'        => $collegeId,
             'role_id'           => $roleId,
             'name'              => trim((string) $this->request->getPost('name')),
@@ -70,17 +74,7 @@ class UserController extends BaseController
             'is_active'         => 1,
             'email_verified_at' => $now,
             'created_by'        => $this->currentUserId(),
-            'created_at'        => $now,
-            'updated_at'        => $now,
-        ]);
-        $newId = (int) $this->db->insertID();
-        $this->db->table('user_roles')->insert([
-            'user_id'     => $newId,
-            'role_id'     => $roleId,
-            'assigned_by' => $this->currentUserId(),
-            'created_at'  => $now,
-        ]);
-        $this->db->transComplete();
+        ], $this->currentUserId());
 
         $this->audit->log('user.create', 'users', 'Created user ' . $email, 'users', $newId, null, ['role_id' => $roleId]);
 
@@ -89,7 +83,7 @@ class UserController extends BaseController
 
     public function update(int $id)
     {
-        $user = $this->db->table('users')->where('id', $id)->where('deleted_at IS NULL', null, false)->get()->getRowArray();
+        $user = $this->userModel->findActiveById($id);
         if (! $user) {
             return redirect()->to(base_url('admin/users'))->with('error', 'User not found.');
         }
@@ -121,7 +115,7 @@ class UserController extends BaseController
             $update['password_hash'] = password_hash($newPass, PASSWORD_BCRYPT);
         }
 
-        $this->db->table('users')->where('id', $id)->update($update);
+        $this->userModel->updateUserAndRole($id, $update);
         $this->audit->log('user.update', 'users', 'Updated user ' . $user['email'], 'users', $id, ['role_id' => $user['role_id']], ['role_id' => $roleId]);
 
         return redirect()->to(base_url('admin/users'))->with('success', 'User account updated.');
@@ -133,19 +127,19 @@ class UserController extends BaseController
             return redirect()->back()->with('error', 'You cannot deactivate your own active Super Admin account.');
         }
 
-        $user = $this->db->table('users')->where('id', $id)->get()->getRowArray();
+        $user = $this->userModel->find($id);
         if (! $user) {
             return redirect()->back()->with('error', 'User not found.');
         }
 
         $next = (int) $user['is_active'] === 1 ? 0 : 1;
-        $this->db->table('users')->where('id', $id)->update([
+        $this->userModel->update($id, [
             'is_active'  => $next,
             'updated_at' => date('Y-m-d H:i:s'),
         ]);
 
         if ($next === 0) {
-            $this->db->table('user_sessions')->where('user_id', $id)->update(['is_revoked' => 1]);
+            $this->userModel->revokeUserSessions($id);
         }
 
         $this->audit->log('user.status_toggle', 'users', ($next ? 'Activated' : 'Deactivated') . ' user ' . $user['email'], 'users', $id);
@@ -159,16 +153,16 @@ class UserController extends BaseController
             return redirect()->back()->with('error', 'You cannot delete your own account.');
         }
 
-        $user = $this->db->table('users')->where('id', $id)->get()->getRowArray();
+        $user = $this->userModel->find($id);
         if (! $user) {
             return redirect()->back()->with('error', 'User not found.');
         }
 
-        $this->db->table('users')->where('id', $id)->update([
+        $this->userModel->update($id, [
             'is_active'  => 0,
             'deleted_at' => date('Y-m-d H:i:s'),
         ]);
-        $this->db->table('user_sessions')->where('user_id', $id)->update(['is_revoked' => 1]);
+        $this->userModel->revokeUserSessions($id);
         $this->audit->log('user.delete', 'users', 'Soft-deleted user ' . $user['email'], 'users', $id);
 
         return redirect()->to(base_url('admin/users'))->with('success', 'User account removed.');

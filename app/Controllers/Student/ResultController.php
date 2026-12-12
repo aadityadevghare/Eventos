@@ -3,14 +3,31 @@
 namespace App\Controllers\Student;
 
 use App\Controllers\BaseController;
+use App\Models\ProjectSubmissionModel;
+use App\Models\RegistrationModel;
+use App\Models\ResultModel;
+use CodeIgniter\HTTP\RequestInterface;
+use CodeIgniter\HTTP\ResponseInterface;
+use Psr\Log\LoggerInterface;
 
 class ResultController extends BaseController
 {
+    protected RegistrationModel $registrationModel;
+    protected ResultModel $resultModel;
+    protected ProjectSubmissionModel $submissionModel;
+
+    public function initController(RequestInterface $request, ResponseInterface $response, LoggerInterface $logger)
+    {
+        parent::initController($request, $response, $logger);
+        $this->registrationModel = new RegistrationModel($this->db);
+        $this->resultModel       = new ResultModel($this->db);
+        $this->submissionModel   = new ProjectSubmissionModel($this->db);
+    }
+
     public function index(): string
     {
         $userId = $this->currentUserId();
-
-        $regs = $this->db->table('registrations r')
+        $regs   = $this->registrationModel->db->table('registrations r')
             ->select('r.event_id, r.team_id, e.title AS event_title, e.status AS event_status, e.marks_revealed')
             ->join('events e', 'e.id = r.event_id')
             ->where('r.user_id', $userId)
@@ -24,17 +41,9 @@ class ResultController extends BaseController
         foreach ($regs as $reg) {
             $evId = (int) $reg['event_id'];
             if ((int) $reg['marks_revealed'] === 1 || $reg['event_status'] === 'results_published') {
-                $publishedMap[$evId] = $this->db->table('published_results pr')
-                    ->select('pr.*, ps.project_title, t.team_name, u.name AS participant_name')
-                    ->join('project_submissions ps', 'ps.id = pr.submission_id')
-                    ->join('teams t', 't.id = pr.team_id', 'left')
-                    ->join('users u', 'u.id = pr.user_id')
-                    ->where('pr.event_id', $evId)
-                    ->orderBy('pr.final_rank', 'ASC')
-                    ->get()
-                    ->getResultArray();
+                $publishedMap[$evId] = $this->resultModel->getPublishedForEvent($evId);
 
-                $subQ = $this->db->table('project_submissions ps')
+                $subQ = $this->submissionModel->db->table('project_submissions ps')
                     ->select('ps.id, ps.project_title, r.round_name')
                     ->join('event_rounds r', 'r.id = ps.round_id')
                     ->where('ps.event_id', $evId);
@@ -46,31 +55,17 @@ class ResultController extends BaseController
                 $subs = $subQ->get()->getResultArray();
 
                 foreach ($subs as $s) {
-                    $scores = $this->db->table('evaluation_scores es')
-                        ->select('rc.criterion_name, rc.max_marks, AVG(es.marks_awarded) AS avg_marks')
-                        ->join('rubric_criteria rc', 'rc.id = es.criterion_id')
-                        ->where('es.submission_id', $s['id'])
-                        ->groupBy('es.criterion_id, rc.criterion_name, rc.max_marks')
-                        ->get()
-                        ->getResultArray();
-
-                    $fbs = $this->db->table('evaluation_feedback')
-                        ->select('overall_feedback, suggestions, strengths, improvements, total_score')
-                        ->where('submission_id', $s['id'])
-                        ->get()
-                        ->getResultArray();
-
                     $myMarksMap[$evId][] = [
                         'round_name'    => $s['round_name'],
                         'project_title' => $s['project_title'],
-                        'criteria'      => $scores,
-                        'feedbacks'     => $fbs,
+                        'criteria'      => $this->resultModel->getStudentSubmissionCriterionScores((int) $s['id']),
+                        'feedbacks'     => $this->resultModel->getStudentSubmissionFeedback((int) $s['id']),
                     ];
                 }
             }
         }
 
-        return $this->render('student/results', [
+        return $this->appTemplate('student/results', [
             'pageTitle'     => 'Marks & Published Results',
             'pageSubtitle'  => 'View official rankings, parameter-wise scores, and judge suggestions once revealed',
             'registrations' => $regs,

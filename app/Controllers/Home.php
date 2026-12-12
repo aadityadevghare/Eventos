@@ -2,7 +2,14 @@
 
 namespace App\Controllers;
 
+use App\Models\CertificateModel;
+use App\Models\CollegeModel;
+use App\Models\EventModel;
+use App\Models\RegistrationModel;
 use App\Services\AuthService;
+use CodeIgniter\HTTP\RequestInterface;
+use CodeIgniter\HTTP\ResponseInterface;
+use Psr\Log\LoggerInterface;
 
 /**
  * Home Controller
@@ -10,6 +17,20 @@ use App\Services\AuthService;
  */
 class Home extends BaseController
 {
+    protected EventModel $eventModel;
+    protected CollegeModel $collegeModel;
+    protected RegistrationModel $registrationModel;
+    protected CertificateModel $certificateModel;
+
+    public function initController(RequestInterface $request, ResponseInterface $response, LoggerInterface $logger)
+    {
+        parent::initController($request, $response, $logger);
+        $this->eventModel        = new EventModel($this->db);
+        $this->collegeModel      = new CollegeModel($this->db);
+        $this->registrationModel = new RegistrationModel($this->db);
+        $this->certificateModel  = new CertificateModel($this->db);
+    }
+
     // =========================================================================
     // SECTION 1: PUBLIC LANDING PAGE
     // =========================================================================
@@ -20,32 +41,20 @@ class Home extends BaseController
         $needsSetup = false;
 
         try {
-            $events = $this->db->table('events e')
-                ->select('e.*, c.name AS college_name, ec.name AS category_name')
-                ->join('colleges c', 'c.id = e.college_id', 'left')
-                ->join('event_categories ec', 'ec.id = e.category_id', 'left')
-                ->where('e.deleted_at IS NULL', null, false)
-                ->whereIn('e.status', ['upcoming', 'registration_open', 'ongoing', 'evaluation', 'results_published'])
-                ->orderBy('e.start_date', 'ASC')
-                ->limit(6)
-                ->get()
-                ->getResultArray();
-
-            $stats['events']       = $this->db->table('events')->where('deleted_at IS NULL', null, false)->countAllResults();
-            $stats['colleges']     = $this->db->table('colleges')->where('is_active', 1)->countAllResults();
-            $stats['participants'] = $this->db->table('registrations')->where('approval_status', 'approved')->countAllResults();
-            $stats['certificates'] = $this->db->table('certificates')->where('status', 'valid')->countAllResults();
+            $events                = $this->eventModel->getPublicFeatured(6);
+            $stats['events']       = $this->eventModel->countTotal();
+            $stats['colleges']     = $this->collegeModel->countActive();
+            $stats['participants'] = $this->registrationModel->countApproved();
+            $stats['certificates'] = $this->certificateModel->countValid();
         } catch (\Throwable $e) {
             $needsSetup = true;
         }
 
-        return view('layouts/public', [
-            'pageTitle'   => 'Drishya EventOS — Hackathon & Event Management Platform',
-            'pageContent' => view('public/home', [
-                'events'     => $events,
-                'stats'      => $stats,
-                'needsSetup' => $needsSetup,
-            ]),
+        return $this->publicTemplate('public/home', [
+            'pageTitle'  => 'Drishya EventOS — Hackathon & Event Management Platform',
+            'events'     => $events,
+            'stats'      => $stats,
+            'needsSetup' => $needsSetup,
         ]);
     }
 

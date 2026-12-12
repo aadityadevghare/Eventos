@@ -2,26 +2,40 @@
 
 namespace App\Controllers;
 
+use App\Models\CertificateModel;
+use App\Models\EventModel;
+use App\Models\RegistrationModel;
+use App\Models\ResultModel;
 use App\Services\FileUploadService;
 use App\Services\QrAndPdfService;
+use CodeIgniter\HTTP\RequestInterface;
+use CodeIgniter\HTTP\ResponseInterface;
+use Psr\Log\LoggerInterface;
 
 class CertificateController extends BaseController
 {
+    protected CertificateModel $certificateModel;
+    protected EventModel $eventModel;
+    protected RegistrationModel $registrationModel;
+    protected ResultModel $resultModel;
+
+    public function initController(RequestInterface $request, ResponseInterface $response, LoggerInterface $logger)
+    {
+        parent::initController($request, $response, $logger);
+        $this->certificateModel  = new CertificateModel($this->db);
+        $this->eventModel        = new EventModel($this->db);
+        $this->registrationModel = new RegistrationModel($this->db);
+        $this->resultModel       = new ResultModel($this->db);
+    }
+
     public function index(): string
     {
-        $events    = $this->db->table('events')->where('deleted_at IS NULL', null, false)->orderBy('created_at', 'DESC')->get()->getResultArray();
-        $eventId   = (int) ($this->request->getGet('event_id') ?: ($events[0]['id'] ?? 0));
-        $templates = $this->db->table('certificate_templates')->orderBy('id', 'DESC')->get()->getResultArray();
+        $events       = $this->eventModel->getAllActiveEvents();
+        $eventId      = (int) ($this->request->getGet('event_id') ?: ($events[0]['id'] ?? 0));
+        $templates    = $this->certificateModel->getTemplatesOrdered();
+        $certificates = $this->certificateModel->getByEvent($eventId);
 
-        $b = $this->db->table('certificates c')
-            ->select('c.*')
-            ->orderBy('c.issued_at', 'DESC');
-        if ($eventId > 0) {
-            $b->where('c.event_id', $eventId);
-        }
-        $certificates = $b->get()->getResultArray();
-
-        return $this->render('certificates/index', [
+        return $this->appTemplate('certificates/index', [
             'pageTitle'     => 'Certificate Design & Issuance',
             'pageSubtitle'  => 'Design certificate templates, auto-generate winner/participation PDFs, and manage revocations',
             'events'        => $events,
@@ -52,7 +66,7 @@ class CertificateController extends BaseController
         }
 
         $now = date('Y-m-d H:i:s');
-        $this->db->table('certificate_templates')->insert([
+        $this->certificateModel->insertTemplate([
             'event_id'        => $this->request->getPost('event_id') ? (int) $this->request->getPost('event_id') : null,
             'title'           => $title,
             'category'        => (string) ($this->request->getPost('category') ?: 'participation'),
@@ -77,27 +91,19 @@ class CertificateController extends BaseController
 
     public function generateForEvent(int $eventId)
     {
-        $event = $this->db->table('events')->where('id', $eventId)->get()->getRowArray();
+        $event = $this->eventModel->find($eventId);
         if (! $event) {
             return redirect()->back()->with('error', 'Event not found.');
         }
 
         $templateId = $this->request->getPost('template_id') ? (int) $this->request->getPost('template_id') : null;
         if (! $templateId) {
-            $tpl        = $this->db->table('certificate_templates')->orderBy('is_default', 'DESC')->get()->getRowArray();
+            $tpl        = $this->certificateModel->getDefaultTemplate();
             $templateId = $tpl['id'] ?? null;
         }
 
-        $regs = $this->db->table('registrations r')
-            ->select('r.*, u.name AS holder_name, c.name AS college_name, t.team_name')
-            ->join('users u', 'u.id = r.user_id')
-            ->join('colleges c', 'c.id = r.college_id', 'left')
-            ->join('teams t', 't.id = r.team_id', 'left')
-            ->where(['r.event_id' => $eventId, 'r.approval_status' => 'approved'])
-            ->get()
-            ->getResultArray();
-
-        $published = $this->db->table('published_results')->where('event_id', $eventId)->get()->getResultArray();
+        $regs      = $this->registrationModel->getApprovedForCertificateGeneration($eventId);
+        $published = $this->resultModel->getRawPublishedByEvent($eventId);
         $awardByTeam = [];
         $awardByUser = [];
         foreach ($published as $pr) {
@@ -132,18 +138,14 @@ class CertificateController extends BaseController
                 };
             }
 
-            $exists = $this->db->table('certificates')
-                ->where(['event_id' => $eventId, 'user_id' => $uid, 'category' => $certCategory])
-                ->countAllResults();
-
-            if ($exists > 0) {
+            if ($this->certificateModel->certificateExists($eventId, $uid, $certCategory)) {
                 continue;
             }
 
-            $certUid   = 'CERT-E' . $eventId . '-' . strtoupper(bin2hex(random_bytes(3)));
-            $verToken  = hash('sha256', $certUid . '|' . $uid . '|' . random_bytes(6));
+            $certUid  = 'CERT-E' . $eventId . '-' . strtoupper(bin2hex(random_bytes(3)));
+            $verToken = hash('sha256', $certUid . '|' . $uid . '|' . random_bytes(6));
 
-            $this->db->table('certificates')->insert([
+            $this->certificateModel->insert([
                 'certificate_uid'    => $certUid,
                 'verification_token' => $verToken,
                 'event_id'           => $eventId,
@@ -173,7 +175,7 @@ class CertificateController extends BaseController
 
     public function revoke(int $certId)
     {
-        $cert = $this->db->table('certificates')->where('id', $certId)->get()->getRowArray();
+        $cert = $this->certificateModel->find($certId);
         if (! $cert) {
             return redirect()->back()->with('error', 'Certificate not found.');
         }
@@ -181,15 +183,7 @@ class CertificateController extends BaseController
         $reason = trim((string) $this->request->getPost('reason')) ?: 'Revoked by authorized administrator';
         $now    = date('Y-m-d H:i:s');
 
-        $this->db->transStart();
-        $this->db->table('certificates')->where('id', $certId)->update(['status' => 'revoked', 'updated_at' => $now]);
-        $this->db->table('certificate_revocations')->insert([
-            'certificate_id' => $certId,
-            'revoked_by'     => $this->currentUserId(),
-            'reason'         => $reason,
-            'revoked_at'     => $now,
-        ]);
-        $this->db->transComplete();
+        $this->certificateModel->revokeCertificate($certId, $this->currentUserId(), $reason, $now);
 
         $this->audit->log('certificate.revoke', 'certificates', "Revoked certificate {$cert['certificate_uid']}: {$reason}", 'certificates', $certId);
         return redirect()->back()->with('success', "Certificate {$cert['certificate_uid']} revoked.");
@@ -197,13 +191,9 @@ class CertificateController extends BaseController
 
     public function studentList(): string
     {
-        $certs = $this->db->table('certificates')
-            ->where('user_id', $this->currentUserId())
-            ->orderBy('issued_at', 'DESC')
-            ->get()
-            ->getResultArray();
+        $certs = $this->certificateModel->getForUser($this->currentUserId());
 
-        return $this->render('student/certificates', [
+        return $this->appTemplate('student/certificates', [
             'pageTitle'    => 'My Certificates',
             'pageSubtitle' => 'Download verified PDF certificates with embedded QR codes',
             'certificates' => $certs,
@@ -212,7 +202,7 @@ class CertificateController extends BaseController
 
     public function downloadPdf(int $certId)
     {
-        $cert = $this->db->table('certificates')->where('id', $certId)->get()->getRowArray();
+        $cert = $this->certificateModel->find($certId);
         if (! $cert) {
             return redirect()->back()->with('error', 'Certificate not found.');
         }
@@ -223,10 +213,10 @@ class CertificateController extends BaseController
 
         $template = null;
         if (! empty($cert['template_id'])) {
-            $template = $this->db->table('certificate_templates')->where('id', $cert['template_id'])->get()->getRowArray();
+            $template = $this->certificateModel->findTemplate((int) $cert['template_id']);
         }
         if (! $template) {
-            $template = $this->db->table('certificate_templates')->orderBy('is_default', 'DESC')->get()->getRowArray() ?? [];
+            $template = $this->certificateModel->getDefaultTemplate() ?? [];
         }
 
         $qrSvc     = new QrAndPdfService();
@@ -245,7 +235,7 @@ class CertificateController extends BaseController
 
     public function previewTemplate(int $templateId): string
     {
-        $template = $this->db->table('certificate_templates')->where('id', $templateId)->get()->getRowArray();
+        $template = $this->certificateModel->findTemplate($templateId);
         if (! $template) {
             return 'Template not found.';
         }

@@ -2,47 +2,43 @@
 
 namespace App\Controllers;
 
+use App\Models\EventModel;
+use App\Models\ExpenseModel;
 use App\Services\FileUploadService;
 use App\Services\QrAndPdfService;
+use CodeIgniter\HTTP\RequestInterface;
+use CodeIgniter\HTTP\ResponseInterface;
+use Psr\Log\LoggerInterface;
 
 class ExpenseController extends BaseController
 {
+    protected EventModel $eventModel;
+    protected ExpenseModel $expenseModel;
+
+    public function initController(RequestInterface $request, ResponseInterface $response, LoggerInterface $logger)
+    {
+        parent::initController($request, $response, $logger);
+        $this->eventModel   = new EventModel($this->db);
+        $this->expenseModel = new ExpenseModel($this->db);
+    }
+
     public function index(): string
     {
-        $events     = $this->db->table('events')->where('deleted_at IS NULL', null, false)->orderBy('created_at', 'DESC')->get()->getResultArray();
+        $events     = $this->eventModel->getAllActiveEvents();
         $eventId    = (int) ($this->request->getGet('event_id') ?: ($events[0]['id'] ?? 0));
-        $categories = $this->db->table('expense_categories')->where('is_active', 1)->orderBy('name', 'ASC')->get()->getResultArray();
+        $categories = $this->expenseModel->getActiveCategories();
 
         $expenses      = [];
         $catSummary    = [];
         $totalExpenses = 0.0;
 
         if ($eventId > 0) {
-            $expenses = $this->db->table('event_expenses ee')
-                ->select('ee.*, ec.name AS category_name, u.name AS creator_name, ea.id AS attachment_id, ea.original_filename')
-                ->join('expense_categories ec', 'ec.id = ee.category_id')
-                ->join('users u', 'u.id = ee.created_by')
-                ->join('expense_attachments ea', 'ea.expense_id = ee.id', 'left')
-                ->where('ee.event_id', $eventId)
-                ->where('ee.deleted_at IS NULL', null, false)
-                ->orderBy('ee.expense_date', 'DESC')
-                ->orderBy('ee.id', 'DESC')
-                ->get()
-                ->getResultArray();
-
-            $catSummary = $this->db->table('event_expenses ee')
-                ->select('ec.name AS category_name, SUM(ee.amount) AS total_amount, COUNT(ee.id) AS entry_count')
-                ->join('expense_categories ec', 'ec.id = ee.category_id')
-                ->where('ee.event_id', $eventId)
-                ->where('ee.deleted_at IS NULL', null, false)
-                ->groupBy('ee.category_id, ec.name')
-                ->get()
-                ->getResultArray();
-
+            $expenses      = $this->expenseModel->getByEvent($eventId);
+            $catSummary    = $this->expenseModel->getCategorySummaryByEvent($eventId);
             $totalExpenses = array_sum(array_map(static fn ($x) => (float) $x['amount'], $expenses));
         }
 
-        return $this->render('expenses/index', [
+        return $this->appTemplate('expenses/index', [
             'pageTitle'     => 'Event Expense Management',
             'pageSubtitle'  => 'Record, update, attach bills/photos, and generate event-wise expense reports',
             'events'        => $events,
@@ -71,7 +67,7 @@ class ExpenseController extends BaseController
         $now     = date('Y-m-d H:i:s');
 
         $this->db->transStart();
-        $this->db->table('event_expenses')->insert([
+        $expId = (int) $this->expenseModel->insert([
             'event_id'     => $eventId,
             'category_id'  => (int) $this->request->getPost('category_id'),
             'title'        => trim((string) $this->request->getPost('title')),
@@ -83,14 +79,13 @@ class ExpenseController extends BaseController
             'created_by'   => $this->currentUserId(),
             'created_at'   => $now,
             'updated_at'   => $now,
-        ]);
-        $expId = (int) $this->db->insertID();
+        ], true);
 
         $bill = $this->request->getFile('bill_file');
         if ($bill && $bill->isValid() && ! $bill->hasMoved()) {
             $up = (new FileUploadService($this->db))->storePrivate($bill, 'expenses', ['png', 'jpg', 'jpeg', 'webp', 'pdf'], 8192);
             if ($up['ok']) {
-                $this->db->table('expense_attachments')->insert([
+                $this->expenseModel->insertAttachment([
                     'expense_id'        => $expId,
                     'file_path'         => $up['relative_path'],
                     'original_filename' => $up['original_name'],
@@ -109,13 +104,13 @@ class ExpenseController extends BaseController
 
     public function update(int $id)
     {
-        $exp = $this->db->table('event_expenses')->where('id', $id)->where('deleted_at IS NULL', null, false)->get()->getRowArray();
+        $exp = $this->expenseModel->findActiveById($id);
         if (! $exp) {
             return redirect()->back()->with('error', 'Expense entry not found.');
         }
 
         $now = date('Y-m-d H:i:s');
-        $this->db->table('event_expenses')->where('id', $id)->update([
+        $this->expenseModel->update($id, [
             'category_id'  => (int) $this->request->getPost('category_id'),
             'title'        => trim((string) $this->request->getPost('title')),
             'description'  => trim((string) $this->request->getPost('description')),
@@ -131,7 +126,7 @@ class ExpenseController extends BaseController
         if ($bill && $bill->isValid() && ! $bill->hasMoved()) {
             $up = (new FileUploadService($this->db))->storePrivate($bill, 'expenses', ['png', 'jpg', 'jpeg', 'webp', 'pdf'], 8192);
             if ($up['ok']) {
-                $this->db->table('expense_attachments')->insert([
+                $this->expenseModel->insertAttachment([
                     'expense_id'        => $id,
                     'file_path'         => $up['relative_path'],
                     'original_filename' => $up['original_name'],
@@ -149,12 +144,12 @@ class ExpenseController extends BaseController
 
     public function delete(int $id)
     {
-        $exp = $this->db->table('event_expenses')->where('id', $id)->get()->getRowArray();
+        $exp = $this->expenseModel->find($id);
         if (! $exp) {
             return redirect()->back()->with('error', 'Expense not found.');
         }
 
-        $this->db->table('event_expenses')->where('id', $id)->update(['deleted_at' => date('Y-m-d H:i:s')]);
+        $this->expenseModel->update($id, ['deleted_at' => date('Y-m-d H:i:s')]);
         $this->audit->log('expense.delete', 'expenses', 'Deleted expense #' . $id, 'event_expenses', $id);
 
         return redirect()->to(base_url('expenses?event_id=' . $exp['event_id']))->with('success', 'Expense entry deleted.');
@@ -162,7 +157,7 @@ class ExpenseController extends BaseController
 
     public function viewAttachment(int $attachmentId)
     {
-        $att = $this->db->table('expense_attachments')->where('id', $attachmentId)->get()->getRowArray();
+        $att = $this->expenseModel->findAttachmentById($attachmentId);
         if (! $att) {
             return $this->response->setStatusCode(404)->setBody('Attachment not found.');
         }
@@ -179,23 +174,14 @@ class ExpenseController extends BaseController
 
     public function exportPdf(int $eventId)
     {
-        $event = $this->db->table('events')->where('id', $eventId)->get()->getRowArray();
+        $event = $this->eventModel->find($eventId);
         if (! $event) {
             return redirect()->back()->with('error', 'Event not found.');
         }
 
-        $expenses = $this->db->table('event_expenses ee')
-            ->select('ee.*, ec.name AS category_name, u.name AS creator_name')
-            ->join('expense_categories ec', 'ec.id = ee.category_id')
-            ->join('users u', 'u.id = ee.created_by')
-            ->where('ee.event_id', $eventId)
-            ->where('ee.deleted_at IS NULL', null, false)
-            ->orderBy('ee.expense_date', 'ASC')
-            ->get()
-            ->getResultArray();
-
-        $total = array_sum(array_map(static fn ($x) => (float) $x['amount'], $expenses));
-        $html  = view('expenses/pdf_report', ['event' => $event, 'expenses' => $expenses, 'total' => $total]);
+        $expenses = $this->expenseModel->getByEvent($eventId);
+        $total    = array_sum(array_map(static fn ($x) => (float) $x['amount'], $expenses));
+        $html     = view('expenses/pdf_report', ['event' => $event, 'expenses' => $expenses, 'total' => $total]);
         return (new QrAndPdfService())->streamPdf($html, 'expense-report-event-' . $eventId . '.pdf', 'A4', 'portrait', true);
     }
 }

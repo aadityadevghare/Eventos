@@ -3,21 +3,39 @@
 namespace App\Controllers\Admin;
 
 use App\Controllers\BaseController;
+use App\Models\AuditLogModel;
+use App\Models\CollegeModel;
+use App\Models\ExpenseModel;
+use App\Models\RoleModel;
+use App\Models\SystemSettingModel;
+use CodeIgniter\HTTP\RequestInterface;
+use CodeIgniter\HTTP\ResponseInterface;
+use Psr\Log\LoggerInterface;
 
 class SettingsController extends BaseController
 {
+    protected CollegeModel $collegeModel;
+    protected ExpenseModel $expenseModel;
+    protected SystemSettingModel $settingModel;
+    protected RoleModel $roleModel;
+    protected AuditLogModel $auditModel;
+
+    public function initController(RequestInterface $request, ResponseInterface $response, LoggerInterface $logger)
+    {
+        parent::initController($request, $response, $logger);
+        $this->collegeModel = new CollegeModel($this->db);
+        $this->expenseModel = new ExpenseModel($this->db);
+        $this->settingModel = new SystemSettingModel($this->db);
+        $this->roleModel    = new RoleModel($this->db);
+        $this->auditModel   = new AuditLogModel($this->db);
+    }
+
     public function colleges(): string
     {
-        $colleges = $this->db->table('colleges c')
-            ->select('c.*, (SELECT COUNT(*) FROM events e WHERE e.college_id = c.id AND e.deleted_at IS NULL) AS event_count, (SELECT COUNT(*) FROM users u WHERE u.college_id = c.id AND u.deleted_at IS NULL) AS user_count')
-            ->orderBy('c.name', 'ASC')
-            ->get()
-            ->getResultArray();
-
-        return $this->render('admin/colleges', [
+        return $this->appTemplate('admin/colleges', [
             'pageTitle'    => 'College & Institution Registry',
             'pageSubtitle' => 'Manage participating institutions across the platform',
-            'colleges'     => $colleges,
+            'colleges'     => $this->collegeModel->getAllWithCounts(),
         ]);
     }
 
@@ -32,7 +50,7 @@ class SettingsController extends BaseController
         }
 
         $now = date('Y-m-d H:i:s');
-        $this->db->table('colleges')->insert([
+        $this->collegeModel->insert([
             'name'          => trim((string) $this->request->getPost('name')),
             'code'          => strtoupper(trim((string) $this->request->getPost('code'))),
             'city'          => trim((string) $this->request->getPost('city')),
@@ -51,28 +69,22 @@ class SettingsController extends BaseController
 
     public function toggleCollege(int $id)
     {
-        $col = $this->db->table('colleges')->where('id', $id)->get()->getRowArray();
+        $col = $this->collegeModel->find($id);
         if (! $col) {
             return redirect()->back()->with('error', 'College not found.');
         }
         $next = (int) $col['is_active'] === 1 ? 0 : 1;
-        $this->db->table('colleges')->where('id', $id)->update(['is_active' => $next, 'updated_at' => date('Y-m-d H:i:s')]);
+        $this->collegeModel->update($id, ['is_active' => $next, 'updated_at' => date('Y-m-d H:i:s')]);
         $this->audit->log('college.toggle', 'colleges', 'Toggled college ' . $col['name'], 'colleges', $id);
         return redirect()->to(base_url('admin/colleges'))->with('success', 'College status updated.');
     }
 
     public function expenseCategories(): string
     {
-        $categories = $this->db->table('expense_categories ec')
-            ->select('ec.*, (SELECT COUNT(*) FROM event_expenses ee WHERE ee.category_id = ec.id AND ee.deleted_at IS NULL) AS usage_count')
-            ->orderBy('ec.name', 'ASC')
-            ->get()
-            ->getResultArray();
-
-        return $this->render('admin/expense_categories', [
+        return $this->appTemplate('admin/expense_categories', [
             'pageTitle'    => 'Expense Categories (Super Admin)',
             'pageSubtitle' => 'Define standardized expense types used across all event budgets',
-            'categories'   => $categories,
+            'categories'   => $this->expenseModel->getCategoriesWithUsage(),
         ]);
     }
 
@@ -83,12 +95,12 @@ class SettingsController extends BaseController
             return redirect()->back()->with('error', 'Category name is required.');
         }
         $slug = url_title($name, '-', true);
-        if ($this->db->table('expense_categories')->where('slug', $slug)->countAllResults() > 0) {
+        if ($this->expenseModel->categorySlugExists($slug)) {
             return redirect()->back()->with('error', 'Expense category already exists.');
         }
 
         $now = date('Y-m-d H:i:s');
-        $this->db->table('expense_categories')->insert([
+        $this->expenseModel->insertCategory([
             'name'        => $name,
             'slug'        => $slug,
             'description' => trim((string) $this->request->getPost('description')),
@@ -104,46 +116,32 @@ class SettingsController extends BaseController
 
     public function toggleExpenseCategory(int $id)
     {
-        $cat = $this->db->table('expense_categories')->where('id', $id)->get()->getRowArray();
+        $cat = $this->expenseModel->findCategoryById($id);
         if (! $cat) {
             return redirect()->back()->with('error', 'Category not found.');
         }
         $next = (int) $cat['is_active'] === 1 ? 0 : 1;
-        $this->db->table('expense_categories')->where('id', $id)->update(['is_active' => $next, 'updated_at' => date('Y-m-d H:i:s')]);
+        $this->expenseModel->updateCategory($id, ['is_active' => $next, 'updated_at' => date('Y-m-d H:i:s')]);
         return redirect()->to(base_url('admin/expense-categories'))->with('success', 'Expense category status updated.');
     }
 
     public function settings(): string
     {
-        $settings    = $this->db->table('system_settings')->orderBy('setting_key', 'ASC')->get()->getResultArray();
-        $roles       = $this->db->table('roles')->orderBy('id', 'ASC')->get()->getResultArray();
-        $permissions = $this->db->table('permissions')->orderBy('module', 'ASC')->orderBy('name', 'ASC')->get()->getResultArray();
-        $rpRows      = $this->db->table('role_permissions')->get()->getResultArray();
-        $rolePerms   = [];
-        foreach ($rpRows as $rp) {
-            $rolePerms[(int) $rp['role_id']][] = (int) $rp['permission_id'];
-        }
-
-        return $this->render('admin/settings', [
+        return $this->appTemplate('admin/settings', [
             'pageTitle'    => 'Platform Configuration & Permissions',
             'pageSubtitle' => 'Configure security timeouts, SMTP, registration rules, and RBAC matrix',
-            'settings'     => $settings,
-            'roles'        => $roles,
-            'permissions'  => $permissions,
-            'rolePerms'    => $rolePerms,
+            'settings'     => $this->settingModel->getAllOrdered(),
+            'roles'        => $this->roleModel->getAllOrdered(),
+            'permissions'  => $this->roleModel->getAllPermissionsOrdered(),
+            'rolePerms'    => $this->roleModel->getRolePermissionMap(),
         ]);
     }
 
     public function saveSettings()
     {
         $posted = $this->request->getPost('settings') ?? [];
-        $now    = date('Y-m-d H:i:s');
         foreach ($posted as $key => $val) {
-            $this->db->table('system_settings')->where('setting_key', $key)->update([
-                'setting_value' => trim((string) $val),
-                'updated_by'    => $this->currentUserId(),
-                'updated_at'    => $now,
-            ]);
+            $this->settingModel->updateSetting((string) $key, trim((string) $val), $this->currentUserId());
         }
         $this->audit->log('settings.update', 'settings', 'Updated platform configuration settings');
         return redirect()->to(base_url('admin/settings'))->with('success', 'Platform settings saved.');
@@ -157,7 +155,7 @@ class SettingsController extends BaseController
             return redirect()->back()->with('error', 'Invalid role selected.');
         }
 
-        $this->persistRolePermissions($roleId, $permIds);
+        $this->roleModel->replaceRolePermissions($roleId, $permIds);
         $this->audit->log('permissions.update', 'settings', 'Updated role permissions for role ID ' . $roleId);
         return redirect()->to(base_url('admin/settings'))->with('success', 'Role permissions updated cleanly.');
     }
@@ -165,8 +163,8 @@ class SettingsController extends BaseController
     public function saveMatrixPermissions()
     {
         $postedMatrix = (array) ($this->request->getPost('matrix') ?? []);
-        $roles        = $this->db->table('roles')->get()->getResultArray();
-        $validPermIds = array_map('intval', array_column($this->db->table('permissions')->select('id')->get()->getResultArray(), 'id'));
+        $roles        = $this->roleModel->getAllOrdered();
+        $validPermIds = array_map('intval', array_column($this->roleModel->getAllPermissionsOrdered(), 'id'));
 
         $this->db->transStart();
         foreach ($roles as $r) {
@@ -174,12 +172,11 @@ class SettingsController extends BaseController
             $rawIds  = array_keys((array) ($postedMatrix[$rid] ?? []));
             $permIds = array_values(array_intersect($validPermIds, array_map('intval', $rawIds)));
 
-            // Prevent Super Admin from accidentally locking themselves out of core governance
             if (($r['name'] ?? '') === 'super_admin') {
                 $permIds = $validPermIds;
             }
 
-            $this->persistRolePermissions($rid, $permIds, false);
+            $this->roleModel->replaceRolePermissions($rid, $permIds, false);
         }
         $this->db->transComplete();
 
@@ -189,13 +186,15 @@ class SettingsController extends BaseController
 
     public function resetRoleDefaults(int $roleId)
     {
-        $role = $this->db->table('roles')->where('id', $roleId)->get()->getRowArray();
+        $role = $this->roleModel->find($roleId);
         if (! $role) {
             return redirect()->back()->with('error', 'Role not found.');
         }
 
+        $allPerms = $this->roleModel->getAllPermissionsOrdered();
+        $nameToId = array_column($allPerms, 'id', 'name');
         $defaults = [
-            'super_admin'       => array_column($this->db->table('permissions')->select('name')->get()->getResultArray(), 'name'),
+            'super_admin'       => array_keys($nameToId),
             'college_president' => ['events.create', 'events.manage', 'participants.manage', 'submissions.manage', 'results.calculate', 'reports.view', 'audit.view', 'certificates.manage', 'passes.verify'],
             'teacher'           => ['events.create', 'events.manage', 'participants.manage', 'submissions.manage', 'rubrics.manage', 'judges.assign', 'results.calculate', 'labs.manage', 'certificates.manage', 'passes.verify', 'expenses.manage', 'reports.view', 'chatbot.manage'],
             'judge'             => ['evaluations.score'],
@@ -204,63 +203,23 @@ class SettingsController extends BaseController
         ];
 
         $names   = $defaults[$role['name']] ?? [];
-        $permIds = [];
-        if ($names !== []) {
-            $rows    = $this->db->table('permissions')->select('id')->whereIn('name', $names)->get()->getResultArray();
-            $permIds = array_map('intval', array_column($rows, 'id'));
-        }
+        $permIds = array_values(array_filter(array_map(static fn ($n) => isset($nameToId[$n]) ? (int) $nameToId[$n] : 0, $names)));
 
-        $this->persistRolePermissions($roleId, $permIds);
+        $this->roleModel->replaceRolePermissions($roleId, $permIds);
         $this->audit->log('permissions.reset', 'settings', 'Reset default permissions for role ' . $role['name']);
         return redirect()->to(base_url('admin/settings'))->with('success', $role['display_name'] . ' permissions restored to defaults.');
-    }
-
-    protected function persistRolePermissions(int $roleId, array $permIds, bool $useTransaction = true): void
-    {
-        $now = date('Y-m-d H:i:s');
-        if ($useTransaction) {
-            $this->db->transStart();
-        }
-        $this->db->table('role_permissions')->where('role_id', $roleId)->delete();
-        foreach (array_values(array_unique($permIds)) as $pid) {
-            if ($pid > 0) {
-                $this->db->table('role_permissions')->insert([
-                    'role_id'       => $roleId,
-                    'permission_id' => $pid,
-                    'created_at'    => $now,
-                ]);
-            }
-        }
-        if ($useTransaction) {
-            $this->db->transComplete();
-        }
     }
 
     public function auditLogs(): string
     {
         $module = (string) $this->request->getGet('module');
-        $b = $this->db->table('audit_logs a')
-            ->select('a.*, u.name AS actor_name, u.email AS actor_email')
-            ->join('users u', 'u.id = a.user_id', 'left');
-        if ($module !== '') {
-            $b->where('a.module', $module);
-        }
-        $logs = $b->orderBy('a.created_at', 'DESC')->limit(150)->get()->getResultArray();
 
-        $loginLogs = $this->db->table('login_logs')
-            ->orderBy('created_at', 'DESC')
-            ->limit(60)
-            ->get()
-            ->getResultArray();
-
-        $modules = $this->db->table('audit_logs')->select('module')->distinct()->orderBy('module', 'ASC')->get()->getResultArray();
-
-        return $this->render('admin/audit_logs', [
+        return $this->appTemplate('admin/audit_logs', [
             'pageTitle'    => 'System Audit & Login Security Logs',
             'pageSubtitle' => 'Immutable trail of user actions, role violations, and authentication attempts',
-            'logs'         => $logs,
-            'loginLogs'    => $loginLogs,
-            'modules'      => array_column($modules, 'module'),
+            'logs'         => $this->auditModel->getLogsFiltered($module, 150),
+            'loginLogs'    => $this->auditModel->getRecentLoginLogs(60),
+            'modules'      => $this->auditModel->getDistinctModules(),
             'activeModule' => $module,
         ]);
     }

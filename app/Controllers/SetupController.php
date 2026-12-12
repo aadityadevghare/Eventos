@@ -6,13 +6,17 @@ use Config\Database;
 
 class SetupController extends BaseController
 {
-    public function index(): string
+    public function index()
     {
+        if (ENVIRONMENT === 'production') {
+            return redirect()->to(base_url('/'));
+        }
+
         $status = $this->checkEnvironment();
 
-        return view('layouts/public', [
-            'pageTitle'   => 'Platform Setup — Drishya EventOS',
-            'pageContent' => view('public/setup', ['status' => $status]),
+        return $this->publicTemplate('public/setup', [
+            'pageTitle' => 'Platform Setup — Drishya EventOS',
+            'status'    => $status,
         ]);
     }
 

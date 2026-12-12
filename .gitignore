@@ -113,6 +113,12 @@ vendor/
 .vscode/
 
 # Runtime User Uploads (keep folder & .htaccess, exclude uploaded binaries)
+/uploads/labs/*
+!/uploads/labs/.gitkeep
+/uploads/banners/*
+!/uploads/banners/.gitkeep
+/uploads/templates/*
+!/uploads/templates/.gitkeep
 /public/uploads/labs/*
 !/public/uploads/labs/.gitkeep
 /public/uploads/banners/*

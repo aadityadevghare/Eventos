@@ -2,35 +2,42 @@
 
 namespace App\Controllers;
 
+use App\Models\CertificateModel;
+use CodeIgniter\HTTP\RequestInterface;
+use CodeIgniter\HTTP\ResponseInterface;
+use Psr\Log\LoggerInterface;
+
 class VerificationController extends BaseController
 {
+    protected CertificateModel $certificateModel;
+
+    public function initController(RequestInterface $request, ResponseInterface $response, LoggerInterface $logger)
+    {
+        parent::initController($request, $response, $logger);
+        $this->certificateModel = new CertificateModel($this->db);
+    }
+
     public function index(?string $uidParam = null): string
     {
-        $uid = trim((string) ($uidParam ?? $this->request->getGet('uid') ?? ''));
+        $uid        = trim((string) ($uidParam ?? $this->request->getGet('uid') ?? ''));
         $cert       = null;
         $revocation = null;
         $status     = null;
 
         if ($uid !== '') {
             try {
-                $cert = $this->db->table('certificates')
-                    ->groupStart()
-                        ->where('certificate_uid', $uid)
-                        ->orWhere('verification_token', $uid)
-                    ->groupEnd()
-                    ->get()
-                    ->getRowArray();
+                $cert = $this->certificateModel->findByUidOrToken($uid);
 
                 if (! $cert) {
                     $status = 'invalid';
                 } elseif ($cert['status'] === 'revoked') {
                     $status     = 'revoked';
-                    $revocation = $this->db->table('certificate_revocations')->where('certificate_id', $cert['id'])->orderBy('id', 'DESC')->get()->getRowArray();
+                    $revocation = $this->certificateModel->getLatestRevocation((int) $cert['id']);
                 } else {
                     $status = 'valid';
                 }
 
-                $this->db->table('certificate_verification_logs')->insert([
+                $this->certificateModel->logVerification([
                     'certificate_id'      => $cert['id'] ?? null,
                     'queried_uid'         => substr($uid, 0, 80),
                     'verification_method' => $this->request->getGet('method') === 'qr' ? 'qr_scan' : 'id_lookup',
@@ -44,14 +51,12 @@ class VerificationController extends BaseController
             }
         }
 
-        return view('layouts/public', [
-            'pageTitle'   => 'Public Certificate Verification',
-            'pageContent' => view('certificates/verify', [
-                'queriedUid' => $uid,
-                'cert'       => $cert,
-                'revocation' => $revocation,
-                'status'     => $status,
-            ]),
+        return $this->publicTemplate('certificates/verify', [
+            'pageTitle'  => 'Public Certificate Verification',
+            'queriedUid' => $uid,
+            'cert'       => $cert,
+            'revocation' => $revocation,
+            'status'     => $status,
         ]);
     }
 }

@@ -3,52 +3,39 @@
 namespace App\Controllers\Teacher;
 
 use App\Controllers\BaseController;
+use App\Models\EventModel;
+use App\Models\ProjectSubmissionModel;
 use App\Services\SubmissionIntegrityService;
+use CodeIgniter\HTTP\RequestInterface;
+use CodeIgniter\HTTP\ResponseInterface;
+use Psr\Log\LoggerInterface;
 
 class SubmissionController extends BaseController
 {
+    protected EventModel $eventModel;
+    protected ProjectSubmissionModel $submissionModel;
+
+    public function initController(RequestInterface $request, ResponseInterface $response, LoggerInterface $logger)
+    {
+        parent::initController($request, $response, $logger);
+        $this->eventModel      = new EventModel($this->db);
+        $this->submissionModel = new ProjectSubmissionModel($this->db);
+    }
+
     public function index(): string
     {
-        $eventId = (int) ($this->request->getGet('event_id') ?: 0);
-        $events  = $this->db->table('events')->where('deleted_at IS NULL', null, false)->orderBy('created_at', 'DESC')->get()->getResultArray();
-
-        $b = $this->db->table('project_submissions ps')
-            ->select('ps.*, e.title AS event_title, r.round_name, r.round_number, r.submission_deadline, u.name AS submitter_name, t.team_name, c.name AS college_name')
-            ->join('events e', 'e.id = ps.event_id')
-            ->join('event_rounds r', 'r.id = ps.round_id')
-            ->join('users u', 'u.id = ps.user_id')
-            ->join('teams t', 't.id = ps.team_id', 'left')
-            ->join('colleges c', 'c.id = u.college_id', 'left');
-
-        if ($eventId > 0) {
-            $b->where('ps.event_id', $eventId);
-        }
-
-        $submissions = $b->orderBy('ps.submitted_at', 'DESC')->get()->getResultArray();
-
-        $dupQuery = $this->db->table('duplicate_detection_logs d')
-            ->select('d.*, ps1.project_title AS sub_title, ps1.submission_code AS sub_code, ps2.project_title AS matched_title, ps2.submission_code AS matched_code')
-            ->join('project_submissions ps1', 'ps1.id = d.submission_id')
-            ->join('project_submissions ps2', 'ps2.id = d.matched_submission_id');
-        if ($eventId > 0) {
-            $dupQuery->where('d.event_id', $eventId);
-        }
-        $duplicates = $dupQuery->orderBy('d.detected_at', 'DESC')->get()->getResultArray();
-
-        $flags = $this->db->table('submission_flags sf')
-            ->select('sf.*, ps.submission_code, ps.project_title')
-            ->join('project_submissions ps', 'ps.id = sf.submission_id')
-            ->orderBy('sf.created_at', 'DESC')
-            ->limit(50)
-            ->get()
-            ->getResultArray();
+        $eventId     = (int) ($this->request->getGet('event_id') ?: 0);
+        $events      = $this->eventModel->getAllActiveEvents();
+        $submissions = $this->submissionModel->getTeacherMonitorList($eventId);
+        $duplicates  = $this->submissionModel->getDuplicateLogs($eventId);
+        $flags       = $this->submissionModel->getSubmissionFlags(50);
 
         $filesMap = [];
         foreach ($submissions as $s) {
-            $filesMap[(int) $s['id']] = $this->db->table('submission_files')->where('submission_id', $s['id'])->get()->getResultArray();
+            $filesMap[(int) $s['id']] = $this->submissionModel->getFilesForSubmission((int) $s['id']);
         }
 
-        return $this->render('teacher/submissions', [
+        return $this->appTemplate('teacher/submissions', [
             'pageTitle'     => 'Submissions, Duplicate & Integrity Monitor',
             'pageSubtitle'  => 'Inspect submissions, manage deadline locks, review duplicate flags, and check post-deadline commits',
             'events'        => $events,
@@ -68,7 +55,7 @@ class SubmissionController extends BaseController
         }
 
         $now = date('Y-m-d H:i:s');
-        $this->db->table('project_submissions')->where('id', $submissionId)->update([
+        $this->submissionModel->update($submissionId, [
             'status'        => 'reopened',
             'is_locked'     => 0,
             'reopened_by'   => $this->currentUserId(),
@@ -77,7 +64,7 @@ class SubmissionController extends BaseController
             'updated_at'    => $now,
         ]);
 
-        $sub = $this->db->table('project_submissions')->where('id', $submissionId)->get()->getRowArray();
+        $sub = $this->submissionModel->find($submissionId);
         if ($sub) {
             $this->notifier->send((int) $sub['user_id'], 'Submission Reopened', 'Your submission "' . $sub['project_title'] . '" was reopened. Reason: ' . $reason, 'warning', (int) $sub['event_id'], '/student/submissions');
         }
@@ -89,7 +76,7 @@ class SubmissionController extends BaseController
     public function lock(int $submissionId)
     {
         $now = date('Y-m-d H:i:s');
-        $this->db->table('project_submissions')->where('id', $submissionId)->update([
+        $this->submissionModel->update($submissionId, [
             'status'    => 'locked',
             'is_locked' => 1,
             'locked_at' => $now,
@@ -106,12 +93,7 @@ class SubmissionController extends BaseController
         }
         $notes = trim((string) $this->request->getPost('review_notes'));
 
-        $this->db->table('duplicate_detection_logs')->where('id', $dupId)->update([
-            'review_status' => $status,
-            'reviewed_by'   => $this->currentUserId(),
-            'review_notes'  => $notes,
-            'reviewed_at'   => date('Y-m-d H:i:s'),
-        ]);
+        $this->submissionModel->reviewDuplicateLog($dupId, $status, $this->currentUserId(), $notes, date('Y-m-d H:i:s'));
 
         $this->audit->log('duplicate.review', 'submissions', "Reviewed duplicate log #{$dupId} as {$status}", 'duplicate_detection_logs', $dupId);
         return redirect()->back()->with('success', 'Duplicate review updated.');
@@ -137,7 +119,7 @@ class SubmissionController extends BaseController
 
     public function downloadFile(int $fileId)
     {
-        $file = $this->db->table('submission_files')->where('id', $fileId)->get()->getRowArray();
+        $file = $this->submissionModel->findFileById($fileId);
         if (! $file) {
             return $this->response->setStatusCode(404)->setBody('File not found.');
         }

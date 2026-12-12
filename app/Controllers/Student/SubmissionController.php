@@ -3,58 +3,47 @@
 namespace App\Controllers\Student;
 
 use App\Controllers\BaseController;
+use App\Models\EventRoundModel;
+use App\Models\ProjectSubmissionModel;
+use App\Models\RegistrationModel;
 use App\Services\FileUploadService;
 use App\Services\SubmissionIntegrityService;
+use CodeIgniter\HTTP\RequestInterface;
+use CodeIgniter\HTTP\ResponseInterface;
+use Psr\Log\LoggerInterface;
 
 class SubmissionController extends BaseController
 {
+    protected RegistrationModel $registrationModel;
+    protected EventRoundModel $roundModel;
+    protected ProjectSubmissionModel $submissionModel;
+
+    public function initController(RequestInterface $request, ResponseInterface $response, LoggerInterface $logger)
+    {
+        parent::initController($request, $response, $logger);
+        $this->registrationModel = new RegistrationModel($this->db);
+        $this->roundModel        = new EventRoundModel($this->db);
+        $this->submissionModel   = new ProjectSubmissionModel($this->db);
+    }
+
     public function index(): string
     {
-        $userId = $this->currentUserId();
-        $regs   = $this->db->table('registrations r')
-            ->select('r.*, e.title AS event_title, t.team_name')
-            ->join('events e', 'e.id = r.event_id')
-            ->join('teams t', 't.id = r.team_id', 'left')
-            ->where('r.user_id', $userId)
-            ->where('r.approval_status !=', 'cancelled')
-            ->get()
-            ->getResultArray();
-
-        $eventIds = array_column($regs, 'event_id');
-        $teamIds  = array_values(array_filter(array_column($regs, 'team_id')));
-
-        $rounds = [];
-        if ($eventIds !== []) {
-            $rounds = $this->db->table('event_rounds r')
-                ->select('r.*, e.title AS event_title')
-                ->join('events e', 'e.id = r.event_id')
-                ->whereIn('r.event_id', $eventIds)
-                ->orderBy('r.event_id', 'ASC')
-                ->orderBy('r.round_number', 'ASC')
-                ->get()
-                ->getResultArray();
-        }
-
-        $subQuery = $this->db->table('project_submissions ps')
-            ->select('ps.*, e.title AS event_title, r.round_name, r.submission_deadline')
-            ->join('events e', 'e.id = ps.event_id')
-            ->join('event_rounds r', 'r.id = ps.round_id');
-        if ($teamIds !== []) {
-            $subQuery->groupStart()->where('ps.user_id', $userId)->orWhereIn('ps.team_id', $teamIds)->groupEnd();
-        } else {
-            $subQuery->where('ps.user_id', $userId);
-        }
-        $submissions = $subQuery->orderBy('ps.updated_at', 'DESC')->get()->getResultArray();
+        $userId      = $this->currentUserId();
+        $regs        = $this->registrationModel->getStudentActiveRegistrationsWithTeam($userId);
+        $eventIds    = array_column($regs, 'event_id');
+        $teamIds     = array_values(array_filter(array_column($regs, 'team_id')));
+        $rounds      = $this->roundModel->getRoundsByEventIds($eventIds);
+        $submissions = $this->submissionModel->getStudentSubmissions($userId, $teamIds);
 
         $versionsMap = [];
         $filesMap    = [];
         foreach ($submissions as $s) {
-            $sid = (int) $s['id'];
-            $versionsMap[$sid] = $this->db->table('submission_versions')->where('submission_id', $sid)->orderBy('version_number', 'DESC')->get()->getResultArray();
-            $filesMap[$sid]    = $this->db->table('submission_files')->where('submission_id', $sid)->orderBy('id', 'DESC')->get()->getResultArray();
+            $sid               = (int) $s['id'];
+            $versionsMap[$sid] = $this->submissionModel->getVersionsBySubmission($sid);
+            $filesMap[$sid]    = $this->submissionModel->getFilesForSubmission($sid);
         }
 
-        return $this->render('student/submissions', [
+        return $this->appTemplate('student/submissions', [
             'pageTitle'     => 'Project Submissions',
             'pageSubtitle'  => 'Submit round-wise repositories, documentation, and inspect version history',
             'registrations' => $regs,
@@ -82,29 +71,22 @@ class SubmissionController extends BaseController
             return redirect()->back()->withInput()->with('error', implode(' ', $this->validator->getErrors()));
         }
 
-        $reg = $this->db->table('registrations')
-            ->where(['event_id' => $eventId, 'user_id' => $userId])
-            ->where('approval_status !=', 'cancelled')
-            ->get()
-            ->getRowArray();
-
+        $reg = $this->registrationModel->findStudentActiveRegistration($eventId, $userId);
         if (! $reg) {
             return redirect()->back()->with('error', 'You are not registered for the selected event.');
         }
 
-        $round = $this->db->table('event_rounds')->where(['id' => $roundId, 'event_id' => $eventId])->get()->getRowArray();
+        $round = $this->roundModel->findByEventAndId($eventId, $roundId);
         if (! $round) {
             return redirect()->back()->with('error', 'Invalid round selected for this event.');
         }
 
-        // Check existing submission for this round by this user or team
-        $existingQuery = $this->db->table('project_submissions')->where(['event_id' => $eventId, 'round_id' => $roundId]);
-        if (! empty($reg['team_id'])) {
-            $existingQuery->where('team_id', $reg['team_id']);
-        } else {
-            $existingQuery->where('user_id', $userId);
-        }
-        $existing = $existingQuery->get()->getRowArray();
+        $existing = $this->submissionModel->findExistingForRound(
+            $eventId,
+            $roundId,
+            $userId,
+            ! empty($reg['team_id']) ? (int) $reg['team_id'] : null
+        );
 
         $now          = date('Y-m-d H:i:s');
         $deadlinePass = ! empty($round['submission_deadline']) && strtotime($now) > strtotime($round['submission_deadline']);
@@ -113,16 +95,7 @@ class SubmissionController extends BaseController
         // Strict backend deadline enforcement
         if ($deadlinePass && ! $isReopened) {
             if ($existing) {
-                $this->db->table('project_submissions')->where('id', $existing['id'])->update(['is_locked' => 1, 'status' => 'locked', 'locked_at' => $now]);
-                $this->db->table('submission_flags')->insert([
-                    'submission_id' => $existing['id'],
-                    'flag_type'     => 'late_attempt',
-                    'severity'      => 'medium',
-                    'description'   => 'Blocked post-deadline modification attempt by user ID ' . $userId,
-                    'status'        => 'open',
-                    'flagged_by'    => $userId,
-                    'created_at'    => $now,
-                ]);
+                $this->submissionModel->lockLateAttempt((int) $existing['id'], $userId, $now);
             }
             $this->audit->log('submission.late_blocked', 'submissions', "Blocked post-deadline submission attempt for round {$roundId}", 'event_rounds', $roundId);
             return redirect()->back()->with('error', 'Submission deadline (' . $round['submission_deadline'] . ') has passed. Editing is locked; contact an administrator to reopen.');
@@ -146,7 +119,7 @@ class SubmissionController extends BaseController
         if ($existing) {
             $subId      = (int) $existing['id'];
             $newVersion = (int) $existing['current_version'] + 1;
-            $this->db->table('project_submissions')->where('id', $subId)->update([
+            $this->submissionModel->update($subId, [
                 'project_title'       => $title,
                 'project_description' => $desc,
                 'problem_statement'   => $problem,
@@ -164,7 +137,7 @@ class SubmissionController extends BaseController
             $newVersion = 1;
             $subCode    = 'SUB-E' . $eventId . 'R' . $round['round_number'] . '-' . strtoupper(bin2hex(random_bytes(2)));
             $anonCode   = 'ANON-' . strtoupper(bin2hex(random_bytes(3)));
-            $this->db->table('project_submissions')->insert([
+            $subId      = (int) $this->submissionModel->insert([
                 'submission_code'     => $subCode,
                 'anonymous_eval_code' => $anonCode,
                 'event_id'            => $eventId,
@@ -184,12 +157,10 @@ class SubmissionController extends BaseController
                 'submitted_at'        => $now,
                 'created_at'          => $now,
                 'updated_at'          => $now,
-            ]);
-            $subId = (int) $this->db->insertID();
+            ], true);
         }
 
-        // Snapshot version record
-        $this->db->table('submission_versions')->insert([
+        $versionData = [
             'submission_id'       => $subId,
             'version_number'      => $newVersion,
             'project_title'       => $title,
@@ -203,23 +174,23 @@ class SubmissionController extends BaseController
             'change_notes'        => $newVersion === 1 ? 'Initial submission' : $notes,
             'is_post_deadline'    => $deadlinePass ? 1 : 0,
             'created_at'          => $now,
-        ]);
+        ];
 
-        $this->db->table('repository_snapshots')->insert([
+        $snapshotData = [
             'submission_id'        => $subId,
             'repo_url'             => $repoUrl,
             'recorded_commit_hash' => $commit,
             'check_method'         => 'participant_declared',
             'checked_at'           => $now,
             'created_at'           => $now,
-        ]);
+        ];
 
-        // Handle optional file upload
-        $docFile = $this->request->getFile('documentation_file');
+        $fileData = null;
+        $docFile  = $this->request->getFile('documentation_file');
         if ($docFile && $docFile->isValid() && ! $docFile->hasMoved()) {
             $up = (new FileUploadService($this->db))->storePrivate($docFile, 'submissions', ['pdf', 'docx', 'pptx', 'zip', 'png', 'jpg'], 15360, $userId);
             if ($up['ok']) {
-                $this->db->table('submission_files')->insert([
+                $fileData = [
                     'submission_id'     => $subId,
                     'version_number'    => $newVersion,
                     'file_type'         => (string) ($this->request->getPost('file_type') ?: 'documentation'),
@@ -230,13 +201,13 @@ class SubmissionController extends BaseController
                     'file_hash'         => $up['sha256_hash'],
                     'uploaded_by'       => $userId,
                     'created_at'        => $now,
-                ]);
+                ];
             }
         }
 
+        $this->submissionModel->recordVersionAndSnapshot($versionData, $snapshotData, $fileData);
         $this->db->transComplete();
 
-        // Run automated duplicate detection (never auto-disqualifies)
         (new SubmissionIntegrityService($this->db))->runDuplicateChecks($subId);
 
         $this->audit->log('submission.save', 'submissions', "Saved submission #{$subId} v{$newVersion}", 'project_submissions', $subId);

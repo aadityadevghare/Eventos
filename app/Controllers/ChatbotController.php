@@ -2,6 +2,7 @@
 
 namespace App\Controllers;
 
+use App\Models\ChatbotFaqModel;
 use App\Models\ChatConversationModel;
 use App\Models\ChatMessageModel;
 use App\Services\AIProviderService;
@@ -171,9 +172,9 @@ class ChatbotController extends BaseController
 
     public function manage(): string
     {
-        $faqs = $this->db->table('chatbot_faqs')->orderBy('sort_order', 'ASC')->orderBy('id', 'DESC')->get()->getResultArray();
+        $faqs = (new ChatbotFaqModel($this->db))->getAllOrdered();
 
-        return $this->render('chatbot/manage', [
+        return $this->appTemplate('chatbot/manage', [
             'pageTitle'    => 'Chatbot Knowledge Base (FAQs)',
             'pageSubtitle' => 'Manage role-aware questions, keywords, and automated answers',
             'faqs'         => $faqs,
@@ -189,7 +190,7 @@ class ChatbotController extends BaseController
         }
 
         $now = date('Y-m-d H:i:s');
-        $this->db->table('chatbot_faqs')->insert([
+        (new ChatbotFaqModel($this->db))->insert([
             'category'   => trim((string) ($this->request->getPost('category') ?: 'General')),
             'role_scope' => (string) ($this->request->getPost('role_scope') ?: 'all'),
             'question'   => $question,
@@ -207,7 +208,7 @@ class ChatbotController extends BaseController
 
     public function deleteFaq(int $id)
     {
-        $this->db->table('chatbot_faqs')->where('id', $id)->delete();
+        (new ChatbotFaqModel($this->db))->delete($id);
         return redirect()->to(base_url('chatbot/manage'))->with('success', 'FAQ removed.');
     }
 }

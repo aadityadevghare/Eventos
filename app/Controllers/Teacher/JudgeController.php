@@ -3,9 +3,33 @@
 namespace App\Controllers\Teacher;
 
 use App\Controllers\BaseController;
+use App\Models\EventRoundModel;
+use App\Models\JudgeAssignmentModel;
+use App\Models\ProjectSubmissionModel;
+use App\Models\RoleModel;
+use App\Models\UserModel;
+use CodeIgniter\HTTP\RequestInterface;
+use CodeIgniter\HTTP\ResponseInterface;
+use Psr\Log\LoggerInterface;
 
 class JudgeController extends BaseController
 {
+    protected RoleModel $roleModel;
+    protected UserModel $userModel;
+    protected JudgeAssignmentModel $judgeAssignmentModel;
+    protected ProjectSubmissionModel $submissionModel;
+    protected EventRoundModel $roundModel;
+
+    public function initController(RequestInterface $request, ResponseInterface $response, LoggerInterface $logger)
+    {
+        parent::initController($request, $response, $logger);
+        $this->roleModel            = new RoleModel($this->db);
+        $this->userModel            = new UserModel($this->db);
+        $this->judgeAssignmentModel = new JudgeAssignmentModel($this->db);
+        $this->submissionModel      = new ProjectSubmissionModel($this->db);
+        $this->roundModel           = new EventRoundModel($this->db);
+    }
+
     public function createJudge()
     {
         $rules = [
@@ -17,13 +41,13 @@ class JudgeController extends BaseController
             return redirect()->back()->withInput()->with('error', implode(' ', $this->validator->getErrors()));
         }
 
-        $judgeRole = $this->db->table('roles')->where('name', 'judge')->get()->getRowArray();
+        $judgeRole = $this->roleModel->findByName('judge');
         $now       = date('Y-m-d H:i:s');
         $email     = strtolower(trim((string) $this->request->getPost('email')));
         $username  = 'judge_' . random_int(100, 999);
 
         $this->db->transStart();
-        $this->db->table('users')->insert([
+        $judgeId = $this->userModel->createUserWithRole([
             'college_id'        => $this->currentCollegeId(),
             'role_id'           => (int) $judgeRole['id'],
             'name'              => trim((string) $this->request->getPost('name')),
@@ -35,17 +59,9 @@ class JudgeController extends BaseController
             'created_by'        => $this->currentUserId(),
             'created_at'        => $now,
             'updated_at'        => $now,
-        ]);
-        $judgeId = (int) $this->db->insertID();
+        ], $this->currentUserId());
 
-        $this->db->table('user_roles')->insert([
-            'user_id'     => $judgeId,
-            'role_id'     => (int) $judgeRole['id'],
-            'assigned_by' => $this->currentUserId(),
-            'created_at'  => $now,
-        ]);
-
-        $this->db->table('judge_profiles')->insert([
+        $this->judgeAssignmentModel->createJudgeProfile([
             'user_id'        => $judgeId,
             'event_id'       => $this->request->getPost('event_id') ? (int) $this->request->getPost('event_id') : null,
             'organization'   => trim((string) $this->request->getPost('organization')),
@@ -65,21 +81,17 @@ class JudgeController extends BaseController
     {
         $judgeId = (int) $this->request->getPost('judge_user_id');
         $subId   = (int) $this->request->getPost('submission_id');
-        $sub     = $this->db->table('project_submissions')->where('id', $subId)->get()->getRowArray();
+        $sub     = $this->submissionModel->find($subId);
 
         if (! $sub || $judgeId <= 0) {
             return redirect()->back()->with('error', 'Select a valid judge and submission.');
         }
 
-        $exists = $this->db->table('judge_assignments')
-            ->where(['round_id' => $sub['round_id'], 'judge_user_id' => $judgeId, 'submission_id' => $subId])
-            ->countAllResults();
-
-        if ($exists > 0) {
+        if ($this->judgeAssignmentModel->assignmentExists((int) $sub['round_id'], $judgeId, $subId)) {
             return redirect()->back()->with('warning', 'Judge is already assigned to this project in this round.');
         }
 
-        $this->db->table('judge_assignments')->insert([
+        $this->judgeAssignmentModel->insert([
             'event_id'          => $sub['event_id'],
             'round_id'          => $sub['round_id'],
             'judge_user_id'     => $judgeId,
@@ -98,20 +110,13 @@ class JudgeController extends BaseController
     public function autoAssignRound()
     {
         $roundId = (int) $this->request->getPost('round_id');
-        $round   = $this->db->table('event_rounds')->where('id', $roundId)->get()->getRowArray();
+        $round   = $this->roundModel->find($roundId);
         if (! $round) {
             return redirect()->back()->with('error', 'Select a valid round.');
         }
 
-        $judges = $this->db->table('users u')
-            ->select('u.id')
-            ->join('roles r', 'r.id = u.role_id')
-            ->where(['r.name' => 'judge', 'u.is_active' => 1])
-            ->where('u.deleted_at IS NULL', null, false)
-            ->get()
-            ->getResultArray();
-
-        $subs = $this->db->table('project_submissions')->where('round_id', $roundId)->get()->getResultArray();
+        $judges = $this->userModel->getActiveJudgesIds();
+        $subs   = $this->submissionModel->getByRound($roundId);
         if ($judges === [] || $subs === []) {
             return redirect()->back()->with('error', 'Need at least one active judge and one submission in this round.');
         }
@@ -124,14 +129,8 @@ class JudgeController extends BaseController
         foreach ($subs as $sub) {
             for ($k = 0; $k < $reqJudges; $k++) {
                 $jid = (int) $judges[($jIdx + $k) % count($judges)]['id'];
-                $exists = $this->db->table('judge_assignments')->where([
-                    'round_id'      => $roundId,
-                    'judge_user_id' => $jid,
-                    'submission_id' => $sub['id'],
-                ])->countAllResults();
-
-                if ($exists === 0) {
-                    $this->db->table('judge_assignments')->insert([
+                if (! $this->judgeAssignmentModel->assignmentExists($roundId, $jid, (int) $sub['id'])) {
+                    $this->judgeAssignmentModel->insert([
                         'event_id'          => $round['event_id'],
                         'round_id'          => $roundId,
                         'judge_user_id'     => $jid,

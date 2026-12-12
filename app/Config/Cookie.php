@@ -104,4 +104,19 @@ class Cookie extends BaseConfig
      * @see https://tools.ietf.org/html/rfc2616#section-2.2
      */
     public bool $raw = false;
+
+    public function __construct()
+    {
+        parent::__construct();
+
+        // Automatically mark cookies Secure on direct HTTPS connections (for reverse proxies, set cookie.secure = true and app.proxyIPs in .env)
+        $envSecure = function_exists('env') ? env('cookie.secure') : null;
+        if ($envSecure === null) {
+            $isDirectHttps = (! empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+                || (function_exists('env') && env('app.forceGlobalSecureRequests') === true);
+            if ($isDirectHttps) {
+                $this->secure = true;
+            }
+        }
+    }
 }

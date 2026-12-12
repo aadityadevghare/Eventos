@@ -2,8 +2,15 @@
 
 namespace App\Controllers;
 
+use App\Models\EventModel;
+use App\Models\LaboratoryAllocationModel;
+use App\Models\LaboratoryModel;
+use App\Models\LaboratorySeatModel;
 use App\Services\FileUploadService;
 use App\Services\LabAiAnalyzerService;
+use CodeIgniter\HTTP\RequestInterface;
+use CodeIgniter\HTTP\ResponseInterface;
+use Psr\Log\LoggerInterface;
 
 /**
  * LaboratoryController
@@ -13,24 +20,35 @@ use App\Services\LabAiAnalyzerService;
  */
 class LaboratoryController extends BaseController
 {
+    protected EventModel $eventModel;
+    protected LaboratoryModel $labModel;
+    protected LaboratorySeatModel $seatModel;
+    protected LaboratoryAllocationModel $allocationModel;
+
+    public function initController(RequestInterface $request, ResponseInterface $response, LoggerInterface $logger)
+    {
+        parent::initController($request, $response, $logger);
+        $this->eventModel      = new EventModel($this->db);
+        $this->labModel        = new LaboratoryModel($this->db);
+        $this->seatModel       = new LaboratorySeatModel($this->db);
+        $this->allocationModel = new LaboratoryAllocationModel($this->db);
+    }
+
     // =========================================================================
     // SECTION 1: LOAD LAB WORKSPACE, MULTI-LAB SUMMARIES & ALLOCATIONS
     // =========================================================================
     public function index(): string
     {
-        $events  = $this->db->table('events')->where('deleted_at IS NULL', null, false)->orderBy('created_at', 'DESC')->get()->getResultArray();
+        $events  = $this->eventModel->getAllActiveEvents();
         $eventId = (int) ($this->request->getGet('event_id') ?: ($events[0]['id'] ?? 0));
-        $labs    = $this->db->table('laboratories')->where('is_active', 1)->orderBy('id', 'ASC')->get()->getResultArray();
+        $labs    = $this->labModel->getActiveLabsOrdered();
         $labId   = (int) ($this->request->getGet('lab_id') ?: 0);
 
         // If viewer is a participant with an assigned lab, focus their allocated lab automatically
         if ($labId === 0 && $eventId > 0 && has_role('student')) {
-            $myAlloc = $this->db->table('laboratory_allocations')
-                ->where(['event_id' => $eventId, 'user_id' => $this->currentUserId()])
-                ->get()
-                ->getRowArray();
-            if ($myAlloc) {
-                $labId = (int) $myAlloc['laboratory_id'];
+            $myLabId = $this->allocationModel->findStudentLabId($eventId, $this->currentUserId());
+            if ($myLabId > 0) {
+                $labId = $myLabId;
             }
         }
         if ($labId === 0 && ! empty($labs)) {
@@ -43,22 +61,10 @@ class LaboratoryController extends BaseController
         $teamGroups  = [];
 
         if ($labId > 0) {
-            $seats = $this->db->table('laboratory_seats')
-                ->where('laboratory_id', $labId)
-                ->orderBy('row_num', 'ASC')
-                ->orderBy('col_num', 'ASC')
-                ->get()
-                ->getResultArray();
+            $seats = $this->seatModel->getByLabOrdered($labId);
 
             if ($eventId > 0) {
-                $allocRows = $this->db->table('laboratory_allocations la')
-                    ->select('la.*, u.name AS assignee_name, r.display_name AS role_display, t.team_name, t.team_code')
-                    ->join('users u', 'u.id = la.user_id', 'left')
-                    ->join('roles r', 'r.id = u.role_id', 'left')
-                    ->join('teams t', 't.id = la.team_id', 'left')
-                    ->where(['la.event_id' => $eventId, 'la.laboratory_id' => $labId])
-                    ->get()
-                    ->getResultArray();
+                $allocRows = $this->allocationModel->getLabAllocationsForEvent($eventId, $labId);
 
                 foreach ($allocRows as $a) {
                     $allocations[(int) $a['seat_id']] = $a;
@@ -76,18 +82,12 @@ class LaboratoryController extends BaseController
         $labSummaries = [];
         foreach ($labs as $l) {
             $lid = (int) $l['id'];
-            $cap = $this->db->table('laboratory_seats')->where('laboratory_id', $lid)->countAllResults();
-            $use = $this->db->table('laboratory_seats')->where(['laboratory_id' => $lid, 'is_available' => 1])->countAllResults();
+            $cap = $this->seatModel->countTotalInLab($lid);
+            $use = $this->seatModel->countAvailableInLab($lid);
 
             $counts = ['team' => 0, 'participant' => 0, 'judge' => 0, 'core_committee' => 0];
             if ($eventId > 0) {
-                $rows = $this->db->table('laboratory_allocations')
-                    ->select('assignee_type, COUNT(*) AS cnt')
-                    ->where(['event_id' => $eventId, 'laboratory_id' => $lid])
-                    ->groupBy('assignee_type')
-                    ->get()
-                    ->getResultArray();
-                foreach ($rows as $r) {
+                foreach ($this->allocationModel->getCountsByAssigneeType($eventId, $lid) as $r) {
                     if (isset($counts[$r['assignee_type']])) {
                         $counts[$r['assignee_type']] = (int) $r['cnt'];
                     }
@@ -120,44 +120,16 @@ class LaboratoryController extends BaseController
 
         $allEventAllocations = [];
         if ($eventId > 0) {
-            $allEventAllocations = $this->db->table('laboratory_allocations la')
-                ->select('la.*, l.name AS lab_name, l.room_code, ls.seat_label, ls.system_code, ls.facing, u.name AS assignee_name, r.display_name AS role_display, t.team_name, t.team_code')
-                ->join('laboratories l', 'l.id = la.laboratory_id')
-                ->join('laboratory_seats ls', 'ls.id = la.seat_id')
-                ->join('users u', 'u.id = la.user_id', 'left')
-                ->join('roles r', 'r.id = u.role_id', 'left')
-                ->join('teams t', 't.id = la.team_id', 'left')
-                ->where('la.event_id', $eventId)
-                ->orderBy('l.id', 'ASC')
-                ->orderBy('ls.col_num', 'ASC')
-                ->orderBy('ls.row_num', 'ASC')
-                ->get()
-                ->getResultArray();
+            $allEventAllocations = $this->allocationModel->getAllForEventWithDetails($eventId);
+            $allocatedUserIds    = $this->allocationModel->getAllocatedUserIds($eventId);
+            $unassigned          = $this->labModel->getUnassignedParticipants($eventId, $allocatedUserIds);
 
-            $allocatedUserIds = array_column(
-                $this->db->table('laboratory_allocations')->select('user_id')->where('event_id', $eventId)->where('user_id IS NOT NULL', null, false)->get()->getResultArray(),
-                'user_id'
-            );
-
-            $b = $this->db->table('registrations r')
-                ->select('r.user_id, r.team_id, r.approval_status, u.name, t.team_name')
-                ->join('users u', 'u.id = r.user_id')
-                ->join('teams t', 't.id = r.team_id', 'left')
-                ->where('r.event_id', $eventId)
-                ->whereIn('r.approval_status', ['approved', 'pending']);
-            if ($allocatedUserIds !== []) {
-                $b->whereNotIn('r.user_id', $allocatedUserIds);
-            }
-            $unassigned = $b->get()->getResultArray();
-
-            $demandStats['approved_participants'] = $this->db->table('registrations')
-                ->where(['event_id' => $eventId, 'approval_status' => 'approved'])->countAllResults();
-            $demandStats['pending_participants'] = $this->db->table('registrations')
-                ->where(['event_id' => $eventId, 'approval_status' => 'pending'])->countAllResults();
-            $demandStats['teams_count'] = $this->db->table('teams')
-                ->where('event_id', $eventId)->countAllResults();
-            $demandStats['judges_count'] = count($this->getEventJudgeIds($eventId));
-            $demandStats['core_count']   = count($this->getEventCoreIds($eventId, false));
+            $partDemand                           = $this->labModel->getEventParticipantDemandCounts($eventId);
+            $demandStats['approved_participants'] = $partDemand['approved_participants'];
+            $demandStats['pending_participants']  = $partDemand['pending_participants'];
+            $demandStats['teams_count']           = $partDemand['teams_count'];
+            $demandStats['judges_count']          = count($this->getEventJudgeIds($eventId));
+            $demandStats['core_count']            = count($this->getEventCoreIds($eventId, false));
         }
 
         $assignablePeople = [];
@@ -170,19 +142,8 @@ class LaboratoryController extends BaseController
             }
 
             // 1. Registered event participants & team members
-            $regUsers = $this->db->table('registrations r')
-                ->select('u.id AS user_id, u.name, u.email, r.team_id, r.approval_status, t.team_name, "student" AS role_name, "Participant" AS role_label')
-                ->join('users u', 'u.id = r.user_id')
-                ->join('teams t', 't.id = r.team_id', 'left')
-                ->where('r.event_id', $eventId)
-                ->whereIn('r.approval_status', ['approved', 'pending'])
-                ->where('u.deleted_at IS NULL', null, false)
-                ->orderBy('u.name', 'ASC')
-                ->get()
-                ->getResultArray();
-
             $seenIds = [];
-            foreach ($regUsers as $ru) {
+            foreach ($this->labModel->getRegisteredUsersForAssignment($eventId) as $ru) {
                 $uid                = (int) $ru['user_id'];
                 $seenIds[$uid]      = true;
                 $ru['current_seat'] = $allocByUser[$uid] ?? null;
@@ -191,32 +152,21 @@ class LaboratoryController extends BaseController
             }
 
             // 2. Judges & Organizing / Core Committee staff
-            $staffAndJudges = $this->db->table('users u')
-                ->select('u.id AS user_id, u.name, u.email, r.name AS role_name, r.display_name AS role_label')
-                ->join('roles r', 'r.id = u.role_id')
-                ->whereIn('r.name', ['judge', 'verifier', 'teacher', 'college_president', 'super_admin'])
-                ->where('u.is_active', 1)
-                ->where('u.deleted_at IS NULL', null, false)
-                ->orderBy('r.id', 'ASC')
-                ->orderBy('u.name', 'ASC')
-                ->get()
-                ->getResultArray();
-
-            foreach ($staffAndJudges as $su) {
+            foreach ($this->labModel->getStaffAndJudgesForAssignment() as $su) {
                 $uid = (int) $su['user_id'];
                 if (isset($seenIds[$uid])) {
                     continue;
                 }
-                $su['team_id']      = null;
-                $su['team_name']    = null;
+                $su['team_id']         = null;
+                $su['team_name']       = null;
                 $su['approval_status'] = 'approved';
-                $su['current_seat'] = $allocByUser[$uid] ?? null;
-                $su['group']        = $su['role_name'] === 'judge' ? 'Judges' : 'Core Committee & Organizers';
-                $assignablePeople[] = $su;
+                $su['current_seat']    = $allocByUser[$uid] ?? null;
+                $su['group']           = $su['role_name'] === 'judge' ? 'Judges' : 'Core Committee & Organizers';
+                $assignablePeople[]    = $su;
             }
         }
 
-        return $this->render('laboratories/index', [
+        return $this->appTemplate('laboratories/index', [
             'pageTitle'           => '3D AI Multi-Lab Allocation',
             'pageSubtitle'        => 'AI extracts exact 3D PC & chair structure from uploaded photos; Core & Organizing Team can alter any seat in 3D',
             'events'              => $events,
@@ -257,7 +207,7 @@ class LaboratoryController extends BaseController
             return redirect()->back()->with('error', 'Lab name and room code are required.');
         }
 
-        if ($this->db->table('laboratories')->where('room_code', $roomCode)->countAllResults() > 0) {
+        if ($this->labModel->roomCodeExists($roomCode)) {
             return redirect()->back()->with('error', 'Room code already exists.');
         }
 
@@ -310,7 +260,7 @@ class LaboratoryController extends BaseController
         ]);
 
         $this->db->transStart();
-        $this->db->table('laboratories')->insert([
+        $labId = (int) $this->labModel->insert([
             'college_id'        => $this->currentCollegeId(),
             'name'              => $name,
             'room_code'         => $roomCode,
@@ -329,8 +279,7 @@ class LaboratoryController extends BaseController
             'is_active'         => 1,
             'created_at'        => $now,
             'updated_at'        => $now,
-        ]);
-        $labId = (int) $this->db->insertID();
+        ], true);
 
         $this->buildSeatGrid($labId, $roomCode, $seatsGeo);
         $this->db->transComplete();
@@ -355,7 +304,7 @@ class LaboratoryController extends BaseController
     // =========================================================================
     public function uploadLabImage(int $labId)
     {
-        $lab = $this->db->table('laboratories')->where('id', $labId)->get()->getRowArray();
+        $lab = $this->labModel->find($labId);
         if (! $lab) {
             return redirect()->back()->with('error', 'Laboratory not found.');
         }
@@ -376,7 +325,7 @@ class LaboratoryController extends BaseController
 
         if (! $analysis['ok']) {
             @unlink($absPath);
-            $this->db->table('laboratories')->where('id', $labId)->update([
+            $this->labModel->update($labId, [
                 'ai_status'   => 'rejected',
                 'ai_feedback' => $analysis['reason'],
                 'updated_at'  => date('Y-m-d H:i:s'),
@@ -404,7 +353,7 @@ class LaboratoryController extends BaseController
     // Re-run photo analysis on already-uploaded lab image
     public function applyStructure(int $labId)
     {
-        $lab = $this->db->table('laboratories')->where('id', $labId)->get()->getRowArray();
+        $lab = $this->labModel->find($labId);
         if (! $lab) {
             return redirect()->back()->with('error', 'Laboratory not found.');
         }
@@ -454,7 +403,7 @@ class LaboratoryController extends BaseController
         ]);
 
         $this->db->transStart();
-        $this->db->table('laboratories')->where('id', $labId)->update([
+        $this->labModel->update($labId, [
             'lab_image_path'    => $imagePath,
             'ai_status'         => $imagePath ? 'verified' : ($lab['ai_status'] ?? 'none'),
             'ai_feedback'       => $analysis['summary'] ?? $lab['ai_feedback'],
@@ -468,8 +417,8 @@ class LaboratoryController extends BaseController
             'updated_at'        => $now,
         ]);
 
-        $this->db->table('laboratory_allocations')->where('laboratory_id', $labId)->delete();
-        $this->db->table('laboratory_seats')->where('laboratory_id', $labId)->delete();
+        $this->allocationModel->deleteByLab($labId);
+        $this->seatModel->deleteByLab($labId);
         $this->buildSeatGrid($labId, $lab['room_code'], $seatsGeo);
         $this->db->transComplete();
     }
@@ -489,14 +438,12 @@ class LaboratoryController extends BaseController
             if ($isBlocked) {
                 $seatType = 'disabled';
             } elseif ($num === 1) {
-                // Front-most station near coordinator/entrance defaults to Core zone
                 $seatType = 'core_committee';
             } elseif ($total >= 4 && $num === 2) {
-                // Second front station defaults to Judge zone
                 $seatType = 'judge';
             }
 
-            $this->db->table('laboratory_seats')->insert([
+            $this->seatModel->insert([
                 'laboratory_id' => $labId,
                 'seat_label'    => $label,
                 'row_num'       => (int) ($geo['row'] ?? 1),
@@ -516,26 +463,26 @@ class LaboratoryController extends BaseController
     // =========================================================================
     public function toggleSeat(int $seatId)
     {
-        $seat = $this->db->table('laboratory_seats')->where('id', $seatId)->get()->getRowArray();
+        $seat = $this->seatModel->find($seatId);
         if (! $seat) {
             return redirect()->back()->with('error', 'Seat not found.');
         }
 
         $next = (int) $seat['is_available'] === 1 ? 0 : 1;
-        $this->db->table('laboratory_seats')->where('id', $seatId)->update([
+        $this->seatModel->update($seatId, [
             'is_available' => $next,
             'seat_type'    => $next ? 'participant' : 'disabled',
         ]);
 
-        $availCount = $this->db->table('laboratory_seats')->where(['laboratory_id' => $seat['laboratory_id'], 'is_available' => 1])->countAllResults();
-        $this->db->table('laboratories')->where('id', $seat['laboratory_id'])->update(['available_systems' => $availCount]);
+        $availCount = $this->seatModel->countAvailableInLab((int) $seat['laboratory_id']);
+        $this->labModel->update((int) $seat['laboratory_id'], ['available_systems' => $availCount]);
 
         return redirect()->back()->with('success', "Seat {$seat['seat_label']} updated.");
     }
 
     public function setSeatType(int $seatId)
     {
-        $seat = $this->db->table('laboratory_seats')->where('id', $seatId)->get()->getRowArray();
+        $seat = $this->seatModel->find($seatId);
         if (! $seat) {
             return redirect()->back()->with('error', 'Seat not found.');
         }
@@ -545,27 +492,27 @@ class LaboratoryController extends BaseController
             return redirect()->back()->with('error', 'Invalid zone type.');
         }
 
-        $this->db->table('laboratory_seats')->where('id', $seatId)->update([
+        $this->seatModel->update($seatId, [
             'seat_type'    => $type,
             'is_available' => $type === 'disabled' ? 0 : 1,
         ]);
 
-        $availCount = $this->db->table('laboratory_seats')->where(['laboratory_id' => $seat['laboratory_id'], 'is_available' => 1])->countAllResults();
-        $this->db->table('laboratories')->where('id', $seat['laboratory_id'])->update(['available_systems' => $availCount]);
+        $availCount = $this->seatModel->countAvailableInLab((int) $seat['laboratory_id']);
+        $this->labModel->update((int) $seat['laboratory_id'], ['available_systems' => $availCount]);
 
         return redirect()->back()->with('success', "Seat {$seat['seat_label']} zone updated to " . ucwords(str_replace('_', ' ', $type)) . '.');
     }
 
     public function rotateSeat(int $seatId)
     {
-        $seat = $this->db->table('laboratory_seats')->where('id', $seatId)->get()->getRowArray();
+        $seat = $this->seatModel->find($seatId);
         if (! $seat) {
             return redirect()->back()->with('error', 'Seat not found.');
         }
         $order   = ['north', 'east', 'south', 'west'];
         $idx     = array_search($seat['facing'] ?? 'north', $order, true);
         $nextDir = $order[(($idx === false ? 0 : $idx) + 1) % 4];
-        $this->db->table('laboratory_seats')->where('id', $seatId)->update(['facing' => $nextDir]);
+        $this->seatModel->update($seatId, ['facing' => $nextDir]);
 
         return redirect()->back()->with('success', "Rotated {$seat['seat_label']} facing to {$nextDir}.");
     }
@@ -594,8 +541,8 @@ class LaboratoryController extends BaseController
             return redirect()->back()->with('error', 'Select an event first.');
         }
 
-        $rawLabIds       = (array) $this->request->getPost('lab_ids');
-        $selectedLabIds  = array_values(array_filter(array_map('intval', $rawLabIds), static fn ($id) => $id > 0));
+        $rawLabIds      = (array) $this->request->getPost('lab_ids');
+        $selectedLabIds = array_values(array_filter(array_map('intval', $rawLabIds), static fn ($id) => $id > 0));
         if ($selectedLabIds === []) {
             return redirect()->back()->with('error', 'Select at least one laboratory for multi-lab allocation.');
         }
@@ -620,39 +567,12 @@ class LaboratoryController extends BaseController
 
     protected function getEventCoreIds(int $eventId, bool $includeAllStaff = false): array
     {
-        $event   = $this->db->table('events')->where('id', $eventId)->get()->getRowArray();
-        $coreIds = [];
-        if ($event && ! empty($event['created_by'])) {
-            $coreIds[] = (int) $event['created_by'];
-        }
-        foreach ($this->db->table('verification_staff_permissions')->where(['event_id' => $eventId, 'is_active' => 1])->get()->getResultArray() as $vp) {
-            $coreIds[] = (int) $vp['user_id'];
-        }
-        foreach ($this->db->table('event_permissions')->where(['event_id' => $eventId, 'is_active' => 1])->get()->getResultArray() as $ep) {
-            $coreIds[] = (int) $ep['user_id'];
-        }
-        if ($includeAllStaff) {
-            $staffRows = $this->db->table('users u')
-                ->select('u.id')
-                ->join('roles r', 'r.id = u.role_id')
-                ->whereIn('r.name', ['college_president', 'teacher', 'verifier'])
-                ->where('u.is_active', 1)
-                ->where('u.deleted_at IS NULL', null, false)
-                ->get()
-                ->getResultArray();
-            foreach ($staffRows as $sr) {
-                $coreIds[] = (int) $sr['id'];
-            }
-        }
-        return array_values(array_unique($coreIds));
+        return $this->labModel->getEventCoreUserIds($eventId, $includeAllStaff);
     }
 
     protected function getEventJudgeIds(int $eventId): array
     {
-        return array_values(array_unique(array_map('intval', array_column(
-            $this->db->table('judge_assignments')->select('judge_user_id')->where('event_id', $eventId)->get()->getResultArray(),
-            'judge_user_id'
-        ))));
+        return $this->labModel->getEventJudgeUserIds($eventId);
     }
 
     protected function runSmartAllocation(int $eventId, bool $regenerate, array $options = []): array
@@ -667,8 +587,8 @@ class LaboratoryController extends BaseController
         $this->db->transStart();
 
         if ($regenerate) {
-            $this->db->table('laboratory_allocations')->where('event_id', $eventId)->delete();
-            $this->db->table('allocation_history')->insert([
+            $this->allocationModel->deleteByEvent($eventId);
+            $this->allocationModel->logHistory([
                 'event_id'     => $eventId,
                 'action'       => 'regenerated',
                 'performed_by' => $actorId,
@@ -677,31 +597,9 @@ class LaboratoryController extends BaseController
             ]);
         }
 
-        $allocatedUsers = array_map('intval', array_column(
-            $this->db->table('laboratory_allocations')->select('user_id')->where('event_id', $eventId)->where('user_id IS NOT NULL', null, false)->get()->getResultArray(),
-            'user_id'
-        ));
-        $occupiedSeats = array_map('intval', array_column(
-            $this->db->table('laboratory_allocations')->select('seat_id')->where('event_id', $eventId)->get()->getResultArray(),
-            'seat_id'
-        ));
-
-        $seatQuery = $this->db->table('laboratory_seats ls')
-            ->select('ls.*, l.name AS lab_name')
-            ->join('laboratories l', 'l.id = ls.laboratory_id')
-            ->where(['l.is_active' => 1, 'ls.is_available' => 1, 'ls.seat_type !=' => 'disabled']);
-
-        if ($selectedLabIds !== []) {
-            $seatQuery->whereIn('ls.laboratory_id', $selectedLabIds);
-        }
-
-        // Order seats structurally (by column bench / row) so teams sit side-by-side in the room structure
-        $allSeats = $seatQuery
-            ->orderBy('ls.laboratory_id', 'ASC')
-            ->orderBy('ls.col_num', 'ASC')
-            ->orderBy('ls.row_num', 'ASC')
-            ->get()
-            ->getResultArray();
+        $allocatedUsers = $this->allocationModel->getAllocatedUserIds($eventId);
+        $occupiedSeats  = $this->allocationModel->getOccupiedSeatIds($eventId);
+        $allSeats       = $this->seatModel->getAvailableSeatsForLabs($selectedLabIds);
 
         $freeSeats = array_values(array_filter($allSeats, static fn ($s) => ! in_array((int) $s['id'], $occupiedSeats, true)));
         if ($freeSeats === []) {
@@ -714,21 +612,28 @@ class LaboratoryController extends BaseController
             ];
         }
 
-        // Preserve user's selected lab ordering when choosing across multiple labs
         $labOrder = $selectedLabIds !== []
             ? $selectedLabIds
             : array_values(array_unique(array_map(static fn ($s) => (int) $s['laboratory_id'], $freeSeats)));
 
         $labAssignedCounts = array_fill_keys($labOrder, 0);
-        foreach ($this->db->table('laboratory_allocations')->select('laboratory_id, COUNT(*) AS cnt')->where('event_id', $eventId)->groupBy('laboratory_id')->get()->getResultArray() as $lr) {
+        foreach ($this->allocationModel->getLabAssignedCountsByEvent($eventId) as $lr) {
             if (isset($labAssignedCounts[(int) $lr['laboratory_id']])) {
                 $labAssignedCounts[(int) $lr['laboratory_id']] = (int) $lr['cnt'];
             }
         }
 
+        $labsTouched = [];
+        $assigned    = 0;
+        $teamPlaced  = 0;
+        $soloPlaced  = 0;
+        $corePlaced  = 0;
+        $judgePlaced = 0;
+        $notifs      = [];
+
         $assignSeat = function (array $seat, string $assigneeType, int $userId, ?int $teamId = null) use ($eventId, $actorId, $now, &$allocatedUsers, &$freeSeats, &$labAssignedCounts, &$labsTouched) {
             $lid = (int) $seat['laboratory_id'];
-            $this->db->table('laboratory_allocations')->insert([
+            $this->allocationModel->insert([
                 'event_id'        => $eventId,
                 'laboratory_id'   => $lid,
                 'seat_id'         => (int) $seat['id'],
@@ -746,15 +651,6 @@ class LaboratoryController extends BaseController
             $freeSeats               = array_values(array_filter($freeSeats, static fn ($s) => (int) $s['id'] !== (int) $seat['id']));
         };
 
-        $labsTouched = [];
-        $assigned    = 0;
-        $teamPlaced  = 0;
-        $soloPlaced  = 0;
-        $corePlaced  = 0;
-        $judgePlaced = 0;
-        $notifs      = [];
-
-        // Helper: rank lab IDs according to distribution mode
         $orderedLabsForAllocation = static function () use (&$labAssignedCounts, $labOrder, $distributionMode): array {
             if ($distributionMode === 'sequential') {
                 return $labOrder;
@@ -803,7 +699,7 @@ class LaboratoryController extends BaseController
                 }
                 $seat ??= $freeSeats[0] ?? null;
                 if ($seat) {
-                    $this->db->table('laboratory_seats')->where('id', $seat['id'])->update(['seat_type' => 'core_committee']);
+                    $this->seatModel->update((int) $seat['id'], ['seat_type' => 'core_committee']);
                 }
             }
             if ($seat) {
@@ -834,7 +730,7 @@ class LaboratoryController extends BaseController
                 foreach ($freeSeats as $fs) {
                     if ((int) $fs['laboratory_id'] === $preferredLab && (int) $fs['row_num'] === 1) {
                         $seat = $fs;
-                        $this->db->table('laboratory_seats')->where('id', $seat['id'])->update(['seat_type' => 'judge']);
+                        $this->seatModel->update((int) $seat['id'], ['seat_type' => 'judge']);
                         break;
                     }
                 }
@@ -843,7 +739,7 @@ class LaboratoryController extends BaseController
                 foreach ($freeSeats as $fs) {
                     if ($fs['seat_type'] === 'judge' || (int) $fs['row_num'] === 1) {
                         $seat = $fs;
-                        $this->db->table('laboratory_seats')->where('id', $seat['id'])->update(['seat_type' => 'judge']);
+                        $this->seatModel->update((int) $seat['id'], ['seat_type' => 'judge']);
                         break;
                     }
                 }
@@ -855,18 +751,10 @@ class LaboratoryController extends BaseController
             }
         }
 
-        // 3. Collect Participants & Teams (approved, plus pending if explicitly enabled)
-        $allowedStatuses = $includePending ? ['approved', 'pending'] : ['approved'];
-        $participants    = $this->db->table('registrations')
-            ->where('event_id', $eventId)
-            ->whereIn('approval_status', $allowedStatuses)
-            ->orderBy('team_id', 'ASC')
-            ->orderBy('id', 'ASC')
-            ->get()
-            ->getResultArray();
-
-        $teamsMap = [];
-        $solos    = [];
+        // 3. Collect Participants & Teams
+        $participants = $this->labModel->getParticipantsForAllocation($eventId, $includePending);
+        $teamsMap     = [];
+        $solos        = [];
         foreach ($participants as $p) {
             $uid = (int) $p['user_id'];
             if (in_array($uid, $allocatedUsers, true)) {
@@ -896,7 +784,6 @@ class LaboratoryController extends BaseController
                 if (count($labFree) < $need) {
                     continue;
                 }
-                // Try contiguous along same column/bench first (matches Center Island / Wall Bench photos!)
                 $byCol = [];
                 $byRow = [];
                 foreach ($labFree as $ps) {
@@ -919,7 +806,6 @@ class LaboratoryController extends BaseController
                 break;
             }
 
-            // Last resort across selected labs if no single lab has enough free seats
             if ($chosen === []) {
                 $allP   = array_values(array_filter($freeSeats, static fn ($s) => $s['seat_type'] === 'participant'));
                 $chosen = array_slice($allP, 0, $need);
@@ -991,8 +877,8 @@ class LaboratoryController extends BaseController
             return redirect()->back()->with('error', 'Missing event or seat context.');
         }
 
-        $this->db->table('laboratory_allocations')->where(['event_id' => $eventId, 'seat_id' => $seatId])->delete();
-        $this->db->table('allocation_history')->insert([
+        $this->allocationModel->deleteByEventAndSeat($eventId, $seatId);
+        $this->allocationModel->logHistory([
             'event_id'      => $eventId,
             'laboratory_id' => $labId ?: null,
             'seat_id'       => $seatId,
@@ -1017,31 +903,23 @@ class LaboratoryController extends BaseController
             return redirect()->back()->with('error', 'Select an event, workstation seat, and person to assign.');
         }
 
-        $seat = $this->db->table('laboratory_seats')->where('id', $seatId)->get()->getRowArray();
+        $seat = $this->seatModel->find($seatId);
         if (! $seat) {
             return redirect()->back()->with('error', 'Selected workstation was not found.');
         }
         $labId = (int) $seat['laboratory_id'];
 
-        $userRow = $this->db->table('users u')
-            ->select('u.id, u.name, r.name AS role_name')
-            ->join('roles r', 'r.id = u.role_id')
-            ->where('u.id', $userId)
-            ->get()
-            ->getRowArray();
+        $userRow = $this->labModel->findUserWithRoleName($userId);
         if (! $userRow) {
             return redirect()->back()->with('error', 'Selected user account not found.');
         }
 
-        $existingOnSeat = $this->db->table('laboratory_allocations')
-            ->where(['event_id' => $eventId, 'seat_id' => $seatId])
-            ->get()
-            ->getRowArray();
+        $existingOnSeat = $this->allocationModel->findByEventAndSeat($eventId, $seatId);
         if ($existingOnSeat && ! $replaceOccupied && (int) $existingOnSeat['user_id'] !== $userId) {
             return redirect()->back()->with('error', 'That workstation is already occupied. Check "Replace / Reassign" or use Move/Swap in 3D.');
         }
 
-        $reg = $this->db->table('registrations')->where(['event_id' => $eventId, 'user_id' => $userId])->get()->getRowArray();
+        $reg = $this->labModel->findUserRegistrationForEvent($eventId, $userId);
 
         if (in_array($typeOverride, ['participant', 'team', 'judge', 'core_committee'], true)) {
             $assigneeType = $typeOverride;
@@ -1061,19 +939,17 @@ class LaboratoryController extends BaseController
 
         $now = date('Y-m-d H:i:s');
         $this->db->transStart();
-        // Ensure target seat is active and reflects assigned zone type cleanly
-        $this->db->table('laboratory_seats')->where('id', $seatId)->update([
+        $this->seatModel->update($seatId, [
             'seat_type'    => $mappedSeatType,
             'is_available' => 1,
         ]);
 
-        // Clear any previous seat held by this user in this event, and clear target seat if replacing
-        $this->db->table('laboratory_allocations')->where(['event_id' => $eventId, 'user_id' => $userId])->delete();
+        $this->allocationModel->deleteByEventAndUser($eventId, $userId);
         if ($existingOnSeat) {
-            $this->db->table('laboratory_allocations')->where(['event_id' => $eventId, 'seat_id' => $seatId])->delete();
+            $this->allocationModel->deleteByEventAndSeat($eventId, $seatId);
         }
 
-        $this->db->table('laboratory_allocations')->insert([
+        $this->allocationModel->insert([
             'event_id'        => $eventId,
             'laboratory_id'   => $labId,
             'seat_id'         => $seatId,
@@ -1086,7 +962,7 @@ class LaboratoryController extends BaseController
             'allocated_at'    => $now,
         ]);
 
-        $this->db->table('allocation_history')->insert([
+        $this->allocationModel->logHistory([
             'event_id'      => $eventId,
             'laboratory_id' => $labId,
             'seat_id'       => $seatId,
@@ -1114,21 +990,21 @@ class LaboratoryController extends BaseController
             return redirect()->back()->with('error', 'Choose two distinct workstations to move or swap.');
         }
 
-        $srcAlloc = $this->db->table('laboratory_allocations')->where(['event_id' => $eventId, 'seat_id' => $sourceSeatId])->get()->getRowArray();
+        $srcAlloc = $this->allocationModel->findByEventAndSeat($eventId, $sourceSeatId);
         if (! $srcAlloc) {
             return redirect()->back()->with('error', 'Source workstation has no occupant to move.');
         }
 
-        $targetSeat = $this->db->table('laboratory_seats')->where(['id' => $targetSeatId, 'is_available' => 1])->get()->getRowArray();
+        $targetSeat = $this->seatModel->findAvailableById($targetSeatId);
         if (! $targetSeat) {
             return redirect()->back()->with('error', 'Target workstation is unavailable.');
         }
 
-        $tgtAlloc = $this->db->table('laboratory_allocations')->where(['event_id' => $eventId, 'seat_id' => $targetSeatId])->get()->getRowArray();
+        $tgtAlloc = $this->allocationModel->findByEventAndSeat($eventId, $targetSeatId);
         $now      = date('Y-m-d H:i:s');
 
         $this->db->transStart();
-        $this->db->table('laboratory_allocations')->where('id', $srcAlloc['id'])->update([
+        $this->allocationModel->update((int) $srcAlloc['id'], [
             'seat_id'         => $targetSeatId,
             'laboratory_id'   => (int) $targetSeat['laboratory_id'],
             'allocation_mode' => 'manual',
@@ -1137,8 +1013,8 @@ class LaboratoryController extends BaseController
         ]);
 
         if ($tgtAlloc) {
-            $srcSeat = $this->db->table('laboratory_seats')->where('id', $sourceSeatId)->get()->getRowArray();
-            $this->db->table('laboratory_allocations')->where('id', $tgtAlloc['id'])->update([
+            $srcSeat = $this->seatModel->find($sourceSeatId);
+            $this->allocationModel->update((int) $tgtAlloc['id'], [
                 'seat_id'         => $sourceSeatId,
                 'laboratory_id'   => (int) ($srcSeat['laboratory_id'] ?? $labId),
                 'allocation_mode' => 'manual',
@@ -1147,7 +1023,7 @@ class LaboratoryController extends BaseController
             ]);
         }
 
-        $this->db->table('allocation_history')->insert([
+        $this->allocationModel->logHistory([
             'event_id'      => $eventId,
             'laboratory_id' => (int) $targetSeat['laboratory_id'],
             'seat_id'       => $targetSeatId,
@@ -1165,7 +1041,7 @@ class LaboratoryController extends BaseController
     // Add a custom PC workstation inside the 3D lab
     public function addStation(int $labId)
     {
-        $lab = $this->db->table('laboratories')->where('id', $labId)->get()->getRowArray();
+        $lab = $this->labModel->find($labId);
         if (! $lab) {
             return redirect()->back()->with('error', 'Laboratory not found.');
         }
@@ -1177,11 +1053,11 @@ class LaboratoryController extends BaseController
             ? (string) $this->request->getPost('facing')
             : 'north';
 
-        $count   = $this->db->table('laboratory_seats')->where('laboratory_id', $labId)->countAllResults() + 1;
-        $maxRow  = (int) ($this->db->table('laboratory_seats')->selectMax('row_num')->where('laboratory_id', $labId)->get()->getRowArray()['row_num'] ?? 1);
-        $label   = 'CSTM-' . $count;
+        $count  = $this->seatModel->countTotalInLab($labId) + 1;
+        $maxRow = $this->seatModel->getMaxRowNum($labId);
+        $label  = 'CSTM-' . $count;
 
-        $this->db->table('laboratory_seats')->insert([
+        $this->seatModel->insert([
             'laboratory_id' => $labId,
             'seat_label'    => $label,
             'row_num'       => max(1, $maxRow),
@@ -1194,9 +1070,9 @@ class LaboratoryController extends BaseController
             'is_available'  => 1,
         ]);
 
-        $this->db->table('laboratories')->where('id', $labId)->update([
+        $this->labModel->update($labId, [
             'total_capacity'    => $count,
-            'available_systems' => $this->db->table('laboratory_seats')->where(['laboratory_id' => $labId, 'is_available' => 1])->countAllResults(),
+            'available_systems' => $this->seatModel->countAvailableInLab($labId),
         ]);
 
         return redirect()->to(base_url("laboratories?event_id={$eventId}&lab_id={$labId}"))

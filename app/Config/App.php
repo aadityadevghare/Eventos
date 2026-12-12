@@ -22,9 +22,12 @@ class App extends BaseConfig
     {
         parent::__construct();
 
-        // Auto-detect baseURL for XAMPP / Hostinger / php spark serve if not pinned in .env
+        // Auto-detect baseURL for XAMPP / LAN / HTTPS reverse-proxy hosting if not pinned in .env
         if (empty(env('app.baseURL')) && ! empty($_SERVER['HTTP_HOST'])) {
-            $scheme = (! empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+            $isHttps = (! empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+                || strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https'
+                || strtolower((string) ($_SERVER['HTTP_X_FORWARDED_SSL'] ?? '')) === 'on';
+            $scheme    = $isHttps ? 'https' : 'http';
             $scriptDir = str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/'));
             $scriptDir = rtrim($scriptDir, '/');
             $this->baseURL = $scheme . '://' . $_SERVER['HTTP_HOST'] . ($scriptDir !== '' ? $scriptDir . '/' : '/');
