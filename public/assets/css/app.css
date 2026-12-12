@@ -326,3 +326,202 @@ body.sidebar-collapsed .ds-sidebar {
 body.sidebar-collapsed .ds-main {
     margin-left: 0;
 }
+
+/* AI Chatbot Enhancements (scoped strictly to .ds-chatbot-panel) */
+.ds-chatbot-panel.expanded {
+    width: 680px;
+    height: 620px;
+}
+
+.ds-chat-history,
+.ds-chat-report-drawer {
+    position: absolute;
+    top: 58px;
+    left: 0;
+    right: 0;
+    bottom: 49px;
+    background: #f8fafc;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.ds-chat-history #dsChatbotThreadList {
+    overflow-y: auto;
+    flex: 1;
+}
+
+.ds-chat-thread-item {
+    width: 100%;
+    text-align: left;
+    background: #fff;
+    border: 1px solid var(--ds-border);
+    border-radius: 10px;
+    padding: 0.55rem 0.75rem;
+    margin-bottom: 0.45rem;
+    cursor: pointer;
+}
+
+.ds-chat-thread-item:hover,
+.ds-chat-thread-item.active {
+    border-color: var(--ds-primary);
+    background: #eff6ff;
+}
+
+.ds-chat-bubble.ds-chat-error {
+    background: #fef2f2;
+    border-color: #fecaca;
+    color: #991b1b;
+}
+
+.ds-chat-md p:last-child {
+    margin-bottom: 0 !important;
+}
+
+.ds-chat-list {
+    padding-left: 1.15rem;
+    margin: 0.25rem 0 0.4rem;
+}
+
+.ds-chat-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.76rem;
+    background: #fff;
+}
+
+.ds-chat-table th,
+.ds-chat-table td {
+    border: 1px solid var(--ds-border);
+    padding: 0.3rem 0.45rem;
+    text-align: left;
+}
+
+.ds-chat-table th {
+    background: #f1f5f9;
+    font-weight: 600;
+}
+
+.ds-chat-source-tag {
+    margin-top: 0.4rem;
+    font-size: 0.68rem;
+    color: var(--ds-primary);
+    font-weight: 600;
+}
+
+.ds-chat-report-card {
+    margin-top: 0.5rem;
+    padding: 0.55rem 0.65rem;
+    background: #f8fafc;
+    border: 1px solid var(--ds-border);
+    border-radius: 10px;
+}
+
+.ds-ai-report .rpt-header {
+    border-bottom: 2px solid var(--ds-primary);
+    padding-bottom: 0.5rem;
+    margin-bottom: 0.75rem;
+}
+
+.ds-ai-report .rpt-brand {
+    font-size: 0.68rem;
+    text-transform: uppercase;
+    font-weight: 700;
+    color: var(--ds-primary);
+}
+
+.ds-ai-report .rpt-title {
+    font-size: 1rem;
+    font-weight: 700;
+    margin: 0.15rem 0;
+}
+
+.ds-ai-report .rpt-meta {
+    font-size: 0.74rem;
+    color: var(--ds-muted);
+}
+
+.ds-ai-report .rpt-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 0.5rem;
+    margin-bottom: 0.85rem;
+}
+
+.ds-ai-report .rpt-card {
+    background: #f8fafc;
+    border: 1px solid var(--ds-border);
+    border-radius: 8px;
+    padding: 0.5rem;
+}
+
+.ds-ai-report .rpt-card-label {
+    font-size: 0.68rem;
+    color: var(--ds-muted);
+    text-transform: uppercase;
+}
+
+.ds-ai-report .rpt-card-val {
+    font-size: 0.98rem;
+    font-weight: 700;
+    color: var(--ds-text);
+}
+
+.ds-ai-report .rpt-section {
+    margin-top: 0.75rem;
+}
+
+.ds-ai-report .rpt-section h4 {
+    font-size: 0.85rem;
+    font-weight: 700;
+    border-left: 3px solid var(--ds-primary);
+    padding-left: 0.45rem;
+    margin-bottom: 0.4rem;
+}
+
+.ds-ai-report .rpt-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.76rem;
+}
+
+.ds-ai-report .rpt-table th,
+.ds-ai-report .rpt-table td {
+    border: 1px solid var(--ds-border);
+    padding: 0.35rem 0.45rem;
+    text-align: left;
+}
+
+.ds-ai-report .rpt-table th {
+    background: #f1f5f9;
+}
+
+.ds-ai-report .rpt-empty {
+    font-size: 0.78rem;
+    color: var(--ds-muted);
+    font-style: italic;
+}
+
+.ds-chat-typing {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0.65rem 0.9rem;
+}
+
+.ds-chat-typing span {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #94a3b8;
+    animation: dsChatPulse 1.2s infinite ease-in-out;
+}
+
+.ds-chat-typing span:nth-child(2) { animation-delay: 0.2s; }
+.ds-chat-typing span:nth-child(3) { animation-delay: 0.4s; }
+
+@keyframes dsChatPulse {
+    0%, 80%, 100% { transform: scale(0.7); opacity: 0.4; }
+    40% { transform: scale(1); opacity: 1; }
+}

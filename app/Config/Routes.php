@@ -11,6 +11,10 @@ $routes->post('setup/run', 'SetupController::run');
 $routes->get('verify-certificate', 'VerificationController::index');
 $routes->get('verify-certificate/(:segment)', 'VerificationController::index/$1');
 $routes->post('chatbot/ask', 'ChatbotController::ask');
+$routes->get('chatbot/history', 'ChatbotController::history');
+$routes->get('chatbot/thread/(:segment)', 'ChatbotController::loadThread/$1');
+$routes->post('chatbot/new', 'ChatbotController::newThread');
+$routes->get('chatbot/report/pdf/(:num)', 'ChatbotController::exportReportPdf/$1');
 
 // Guest Auth Routes (3 Separate Portals)
 $routes->group('', ['filter' => 'guest'], static function ($routes) {

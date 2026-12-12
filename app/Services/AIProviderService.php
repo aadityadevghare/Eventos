@@ -1,0 +1,532 @@
+<?php
+
+namespace App\Services;
+
+/**
+ * Isolated server-side LLM provider integration supporting Google Gemini API
+ * and OpenAI / OpenAI-compatible APIs via PHP cURL.
+ * Never exposes credentials to client code or fabricates responses on failure.
+ */
+class AIProviderService
+{
+    private string $provider;
+    private string $geminiKey;
+    private string $geminiModel;
+    private bool $geminiModelPinned;
+    private string $openaiKey;
+    private string $openaiModel;
+    private string $aiBaseUrl;
+    private int $timeoutSeconds;
+    /** @var callable|null */
+    private $httpTransport;
+    /** @var array<string, string>|null */
+    private ?array $dotEnvCache = null;
+
+    public function __construct(array $config = [], ?callable $httpTransport = null)
+    {
+        $appCfg = function_exists('config') ? config('App') : null;
+
+        $this->provider = strtolower(trim((string) (
+            $config['provider']
+            ?? $this->readEnv(['app.aiProvider', 'app_aiProvider', 'AI_PROVIDER'], (string) ($appCfg->aiProvider ?? 'auto'))
+        )));
+
+        $rawGeminiKey = (string) (
+            $config['gemini_key']
+            ?? $this->readEnv(
+                ['app.geminiApiKey', 'app_geminiApiKey', 'GEMINI_API_KEY', 'GOOGLE_API_KEY'],
+                (string) ($appCfg->geminiApiKey ?? '')
+            )
+        );
+        $this->geminiKey = $this->sanitizeApiKey($rawGeminiKey);
+
+        $configuredGeminiModel   = (string) ($config['gemini_model'] ?? $this->readEnv(['app.geminiModel', 'app_geminiModel', 'GEMINI_MODEL'], ''));
+        $this->geminiModelPinned = trim($configuredGeminiModel) !== '';
+        $this->geminiModel       = trim($configuredGeminiModel) !== ''
+            ? trim($configuredGeminiModel)
+            : ((string) ($appCfg->geminiModel ?? 'gemini-3.5-flash-lite'));
+
+        $rawOpenaiKey = (string) (
+            $config['openai_key']
+            ?? $this->readEnv(
+                ['app.openaiApiKey', 'app_openaiApiKey', 'OPENAI_API_KEY'],
+                (string) ($appCfg->openaiApiKey ?? '')
+            )
+        );
+        $this->openaiKey = $this->sanitizeApiKey($rawOpenaiKey);
+
+        $this->openaiModel = trim((string) (
+            $config['openai_model']
+            ?? $this->readEnv(['app.openaiModel', 'app_openaiModel', 'OPENAI_MODEL'], (string) ($appCfg->openaiModel ?? 'gpt-4o-mini'))
+        ));
+        $this->aiBaseUrl = rtrim(trim((string) (
+            $config['base_url']
+            ?? $this->readEnv(['app.aiBaseUrl', 'app_aiBaseUrl', 'OPENAI_BASE_URL'], (string) ($appCfg->aiBaseUrl ?? 'https://api.openai.com/v1'))
+        )), '/');
+        $this->timeoutSeconds = max(5, (int) ($config['timeout'] ?? $this->readEnv(['app.aiTimeout', 'app_aiTimeout', 'AI_TIMEOUT'], '30')));
+        $this->httpTransport  = $httpTransport;
+    }
+
+    public function isConfigured(): bool
+    {
+        return $this->resolveActiveProvider() !== null;
+    }
+
+    public function getStatus(): array
+    {
+        $active = $this->resolveActiveProvider();
+
+        return [
+            'configured' => $active !== null,
+            'provider'   => $active ?? 'none',
+            'model'      => $active === 'gemini' ? $this->geminiModel : ($active === 'openai' ? $this->openaiModel : ''),
+        ];
+    }
+
+    /**
+     * Execute a chat completion request against the configured LLM provider.
+     *
+     * @param string $systemPrompt
+     * @param array<int, array{role: string, content: string}> $messages
+     * @param array{json?: bool, temperature?: float, max_tokens?: int} $options
+     * @return array{ok: bool, content?: string, provider?: string, model?: string, error_code?: string, error?: string}
+     */
+    public function chatCompletion(string $systemPrompt, array $messages, array $options = []): array
+    {
+        $active = $this->resolveActiveProvider();
+        if ($active === null) {
+            return [
+                'ok'         => false,
+                'error_code' => 'missing_key',
+                'error'      => 'AI Assistant is not configured yet. Please add a valid Gemini (`app.geminiApiKey` or `GEMINI_API_KEY`) or OpenAI (`app.openaiApiKey` or `OPENAI_API_KEY`) API key in the server `.env` file and try again.',
+            ];
+        }
+
+        if ($active === 'gemini') {
+            return $this->callGemini($systemPrompt, $messages, $options);
+        }
+
+        return $this->callOpenAI($systemPrompt, $messages, $options);
+    }
+
+    /**
+     * Parse JSON from a model reply, tolerating optional markdown code fences.
+     */
+    public function extractJson(string $rawText): ?array
+    {
+        $trimmed = trim($rawText);
+        if ($trimmed === '') {
+            return null;
+        }
+
+        if (preg_match('/```(?:json)?\s*(\{.*\})\s*```/is', $trimmed, $m)) {
+            $trimmed = trim($m[1]);
+        }
+
+        $decoded = json_decode($trimmed, true);
+        if (is_array($decoded)) {
+            return $decoded;
+        }
+
+        $firstBrace = strpos($trimmed, '{');
+        $lastBrace  = strrpos($trimmed, '}');
+        if ($firstBrace !== false && $lastBrace !== false && $lastBrace > $firstBrace) {
+            $slice   = substr($trimmed, $firstBrace, $lastBrace - $firstBrace + 1);
+            $decoded = json_decode($slice, true);
+            if (is_array($decoded)) {
+                return $decoded;
+            }
+        }
+
+        return null;
+    }
+
+    private function resolveActiveProvider(): ?string
+    {
+        if ($this->provider === 'gemini') {
+            return $this->geminiKey !== '' ? 'gemini' : null;
+        }
+
+        if ($this->provider === 'openai') {
+            return $this->openaiKey !== '' ? 'openai' : null;
+        }
+
+        if ($this->geminiKey !== '') {
+            return 'gemini';
+        }
+        if ($this->openaiKey !== '') {
+            return 'openai';
+        }
+
+        return null;
+    }
+
+    private function callGemini(string $systemPrompt, array $messages, array $options): array
+    {
+        $contents = [];
+        foreach ($messages as $m) {
+            $role = ($m['role'] ?? 'user') === 'assistant' ? 'model' : 'user';
+            $text = trim((string) ($m['content'] ?? ''));
+            if ($text !== '') {
+                $contents[] = [
+                    'role'  => $role,
+                    'parts' => [['text' => $text]],
+                ];
+            }
+        }
+
+        if ($contents === []) {
+            $contents[] = ['role' => 'user', 'parts' => [['text' => 'Hello']]];
+        }
+
+        $genConfig = [
+            'temperature'     => (float) ($options['temperature'] ?? 0.3),
+            'maxOutputTokens' => (int) ($options['max_tokens'] ?? 2048),
+        ];
+        if (! empty($options['json'])) {
+            $genConfig['responseMimeType'] = 'application/json';
+        }
+
+        $payload = [
+            'systemInstruction' => [
+                'parts' => [['text' => $systemPrompt]],
+            ],
+            'contents'         => $contents,
+            'generationConfig' => $genConfig,
+        ];
+
+        $modelsToTry = $this->geminiModelPinned
+            ? array_values(array_unique([$this->geminiModel, 'gemini-3.5-flash-lite']))
+            : array_values(array_unique([$this->geminiModel, 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-2.5-flash']));
+
+        $lastRes = null;
+        $usedModel = $this->geminiModel;
+
+        foreach ($modelsToTry as $modelName) {
+            $usedModel = $modelName;
+            $url = 'https://generativelanguage.googleapis.com/v1beta/models/'
+                . rawurlencode($modelName)
+                . ':generateContent?key=' . urlencode($this->geminiKey);
+
+            $res = $this->httpPostJson($url, $payload, []);
+            $lastRes = $res;
+
+            if ($res['ok']) {
+                break;
+            }
+
+            // Retry with fallback model only if the model name itself returned HTTP 404
+            if (($res['http_status'] ?? 0) !== 404) {
+                return $res;
+            }
+        }
+
+        if (! is_array($lastRes) || ! $lastRes['ok']) {
+            return $lastRes ?? [
+                'ok'         => false,
+                'error_code' => 'provider_error',
+                'error'      => 'Gemini API request failed.',
+            ];
+        }
+
+        $body = $lastRes['json'];
+        if (isset($body['error'])) {
+            return $this->mapHttpError((int) ($lastRes['status'] ?? 502), (string) ($body['error']['message'] ?? 'Gemini API error'), 'Gemini');
+        }
+
+        $text  = '';
+        $parts = $body['candidates'][0]['content']['parts'] ?? [];
+        if (is_array($parts)) {
+            foreach ($parts as $part) {
+                if (isset($part['text'])) {
+                    $text .= (string) $part['text'];
+                }
+            }
+        }
+
+        if (trim($text) === '') {
+            $blockReason = $body['promptFeedback']['blockReason'] ?? ($body['candidates'][0]['finishReason'] ?? '');
+            return [
+                'ok'         => false,
+                'error_code' => 'invalid_response',
+                'error'      => 'The AI provider returned an empty response' . ($blockReason ? ' (' . $blockReason . ')' : '') . '. Please rephrase your request.',
+            ];
+        }
+
+        return [
+            'ok'       => true,
+            'content'  => trim($text),
+            'provider' => 'gemini',
+            'model'    => $usedModel,
+        ];
+    }
+
+    private function callOpenAI(string $systemPrompt, array $messages, array $options): array
+    {
+        $chatMessages = [
+            ['role' => 'system', 'content' => $systemPrompt],
+        ];
+        foreach ($messages as $m) {
+            $role = in_array($m['role'] ?? 'user', ['user', 'assistant', 'system'], true) ? $m['role'] : 'user';
+            $text = trim((string) ($m['content'] ?? ''));
+            if ($text !== '') {
+                $chatMessages[] = ['role' => $role, 'content' => $text];
+            }
+        }
+
+        $payload = [
+            'model'       => $this->openaiModel,
+            'messages'    => $chatMessages,
+            'temperature' => (float) ($options['temperature'] ?? 0.3),
+            'max_tokens'  => (int) ($options['max_tokens'] ?? 2048),
+        ];
+        if (! empty($options['json'])) {
+            $payload['response_format'] = ['type' => 'json_object'];
+        }
+
+        $url     = $this->aiBaseUrl . '/chat/completions';
+        $headers = [
+            'Authorization: Bearer ' . $this->openaiKey,
+        ];
+
+        $res = $this->httpPostJson($url, $payload, $headers);
+        if (! $res['ok']) {
+            return $res;
+        }
+
+        $body = $res['json'];
+        if (isset($body['error'])) {
+            return $this->mapHttpError((int) ($res['status'] ?? 502), (string) ($body['error']['message'] ?? 'OpenAI API error'), 'OpenAI');
+        }
+
+        $text = (string) ($body['choices'][0]['message']['content'] ?? '');
+        if (trim($text) === '') {
+            return [
+                'ok'         => false,
+                'error_code' => 'invalid_response',
+                'error'      => 'The AI provider returned an invalid or empty completion.',
+            ];
+        }
+
+        return [
+            'ok'       => true,
+            'content'  => trim($text),
+            'provider' => 'openai',
+            'model'    => $this->openaiModel,
+        ];
+    }
+
+    private function httpPostJson(string $url, array $payload, array $extraHeaders): array
+    {
+        $encoded = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if ($encoded === false) {
+            return [
+                'ok'         => false,
+                'error_code' => 'invalid_request',
+                'error'      => 'Failed to encode AI request payload.',
+            ];
+        }
+
+        $headers = array_merge(['Content-Type: application/json', 'Accept: application/json'], $extraHeaders);
+
+        if ($this->httpTransport !== null) {
+            $transportResult = ($this->httpTransport)($url, $encoded, $headers, $this->timeoutSeconds);
+            $status          = (int) ($transportResult['status'] ?? 0);
+            $rawBody         = (string) ($transportResult['body'] ?? '');
+            $err             = (string) ($transportResult['error'] ?? '');
+
+            if ($err !== '' || $status === 0) {
+                return [
+                    'ok'         => false,
+                    'error_code' => 'network_error',
+                    'error'      => 'Unable to reach the AI provider (' . ($err ?: 'connection failed') . '). Please check your internet connection and try again.',
+                ];
+            }
+
+            $decoded = json_decode($rawBody, true);
+            if ($status >= 400) {
+                $msg = is_array($decoded) ? (string) ($decoded['error']['message'] ?? $rawBody) : $rawBody;
+                return $this->mapHttpError($status, $msg, 'AI');
+            }
+            if (! is_array($decoded)) {
+                return [
+                    'ok'         => false,
+                    'error_code' => 'invalid_response',
+                    'error'      => 'The AI provider returned a non-JSON response.',
+                ];
+            }
+
+            return ['ok' => true, 'status' => $status, 'json' => $decoded];
+        }
+
+        if (! function_exists('curl_init')) {
+            return [
+                'ok'         => false,
+                'error_code' => 'provider_error',
+                'error'      => 'PHP cURL extension is required to contact the AI provider.',
+            ];
+        }
+
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_POST           => true,
+            CURLOPT_POSTFIELDS     => $encoded,
+            CURLOPT_HTTPHEADER     => $headers,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => $this->timeoutSeconds,
+            CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_SSL_VERIFYPEER => true,
+        ]);
+
+        $rawBody = curl_exec($ch);
+        $curlErr = curl_error($ch);
+        $status  = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if ($rawBody === false || $curlErr !== '') {
+            return [
+                'ok'         => false,
+                'error_code' => 'network_error',
+                'error'      => 'Unable to connect to the AI provider (' . ($curlErr ?: 'network timeout') . '). Please verify internet connectivity and try again.',
+            ];
+        }
+
+        $decoded = json_decode((string) $rawBody, true);
+        if ($status >= 400) {
+            $msg = is_array($decoded) ? (string) ($decoded['error']['message'] ?? $rawBody) : (string) $rawBody;
+            return $this->mapHttpError($status, $msg, 'AI');
+        }
+
+        if (! is_array($decoded)) {
+            return [
+                'ok'         => false,
+                'error_code' => 'invalid_response',
+                'error'      => 'Received an unexpected non-JSON response from the AI provider.',
+            ];
+        }
+
+        return ['ok' => true, 'status' => $status, 'json' => $decoded];
+    }
+
+    private function mapHttpError(int $status, string $message, string $label): array
+    {
+        $cleanMsg = mb_strimwidth(trim(strip_tags($message)), 0, 220, '...');
+
+        if ($status === 429) {
+            return [
+                'ok'          => false,
+                'http_status' => $status,
+                'error_code'  => 'rate_limited',
+                'error'       => "{$label} API rate limit or quota exceeded. Please wait a moment and try again.",
+            ];
+        }
+        if ($status === 401 || $status === 403) {
+            return [
+                'ok'          => false,
+                'http_status' => $status,
+                'error_code'  => 'invalid_key',
+                'error'       => "{$label} API authentication failed ({$status}). Please verify the API key in the server .env configuration.",
+            ];
+        }
+        if ($status >= 500) {
+            return [
+                'ok'          => false,
+                'http_status' => $status,
+                'error_code'  => 'provider_unavailable',
+                'error'       => "The {$label} service is temporarily unavailable (HTTP {$status}). Please try again shortly.",
+            ];
+        }
+
+        return [
+            'ok'          => false,
+            'http_status' => $status,
+            'error_code'  => 'provider_error',
+            'error'       => "{$label} API request failed (HTTP {$status}): {$cleanMsg}",
+        ];
+    }
+
+    private function sanitizeApiKey(string $raw): string
+    {
+        $val = trim($raw, " \t\n\r\0\x0B'\"");
+        if ($val === '') {
+            return '';
+        }
+
+        $lower = strtolower($val);
+        foreach (['your_gemini_api_key', 'your-gemini-api-key', 'your_openai_api_key', 'your-openai-api-key', 'your_api_key', 'changeme', 'null', 'false', 'empty'] as $placeholder) {
+            if ($lower === $placeholder) {
+                return '';
+            }
+        }
+
+        return $val;
+    }
+
+    private function readEnv(array $keys, string $default = ''): string
+    {
+        foreach ($keys as $key) {
+            $candidates = [
+                function_exists('env') ? env($key) : null,
+                $_ENV[$key] ?? null,
+                $_SERVER[$key] ?? null,
+                getenv($key),
+            ];
+
+            foreach ($candidates as $val) {
+                if ($val !== null && $val !== false && is_scalar($val)) {
+                    $s = trim((string) $val, " \t\n\r\0\x0B'\"");
+                    if ($s !== '') {
+                        return $s;
+                    }
+                }
+            }
+        }
+
+        // Direct .env file fallback if runtime did not populate environment globals
+        $dotEnvVars = $this->loadRootDotEnvFallback();
+        foreach ($keys as $key) {
+            if (isset($dotEnvVars[$key]) && trim($dotEnvVars[$key]) !== '') {
+                return trim($dotEnvVars[$key]);
+            }
+        }
+
+        return $default;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function loadRootDotEnvFallback(): array
+    {
+        if ($this->dotEnvCache !== null) {
+            return $this->dotEnvCache;
+        }
+
+        $this->dotEnvCache = [];
+        $envPath           = defined('ROOTPATH') ? rtrim(ROOTPATH, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . '.env' : dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . '.env';
+
+        if (! is_file($envPath) || ! is_readable($envPath)) {
+            return $this->dotEnvCache;
+        }
+
+        $lines = @file($envPath, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+        if (! is_array($lines)) {
+            return $this->dotEnvCache;
+        }
+
+        foreach ($lines as $line) {
+            $trimmed = trim($line);
+            if ($trimmed === '' || str_starts_with($trimmed, '#') || ! str_contains($trimmed, '=')) {
+                continue;
+            }
+            [$k, $v] = explode('=', $trimmed, 2);
+            $k = trim($k, " \t'\"");
+            $v = trim($v, " \t\r\n'\"");
+            if ($k !== '') {
+                $this->dotEnvCache[$k] = $v;
+            }
+        }
+
+        return $this->dotEnvCache;
+    }
+}

@@ -213,4 +213,14 @@ class App extends BaseConfig
      * @see http://www.w3.org/TR/CSP/
      */
     public bool $CSPEnabled = false;
+
+    /**
+     * Server-side AI Assistant configuration (populated from .env, never exposed to views).
+     */
+    public string $aiProvider   = 'auto';
+    public string $geminiApiKey = '';
+    public string $geminiModel  = 'gemini-3.5-flash-lite';
+    public string $openaiApiKey = '';
+    public string $openaiModel  = 'gpt-4o-mini';
+    public string $aiBaseUrl    = 'https://api.openai.com/v1';
 }

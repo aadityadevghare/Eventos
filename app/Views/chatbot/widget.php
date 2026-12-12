@@ -1,37 +1,111 @@
+<?php
+$chatUser = $currentUser ?? current_user();
+$chatRole = (string) ($chatUser['role'] ?? 'guest');
+$chatRoleLabel = (string) ($chatUser['role_display'] ?? 'Guest');
+
+$quickPrompts = match ($chatRole) {
+    'student' => [
+        ['label' => 'Open Events', 'q' => 'Which events are currently open for registration?'],
+        ['label' => 'My Registrations', 'q' => 'Which events have I registered for recently?'],
+        ['label' => 'My Marks & Result', 'q' => 'Have my marks been published?'],
+        ['label' => 'My Pass & Lab', 'q' => 'Show my event pass and lab allocation.'],
+    ],
+    'teacher' => [
+        ['label' => 'Event Report', 'q' => 'Generate the complete report for the current event.'],
+        ['label' => 'Multi-Event Students', 'q' => 'Show students who participated in more than three competitions.'],
+        ['label' => 'Pending Evaluations', 'q' => 'Which judges have not completed their evaluations?'],
+        ['label' => 'Expense Summary', 'q' => 'Generate the event expense report.'],
+    ],
+    'judge' => [
+        ['label' => 'Assigned Projects', 'q' => 'Show my assigned projects.'],
+        ['label' => 'Pending Evaluations', 'q' => 'How many projects are pending evaluation?'],
+        ['label' => 'Deadlines', 'q' => 'Show my evaluation deadlines.'],
+        ['label' => 'Scoring Rubric', 'q' => 'Explain the scoring rubric.'],
+    ],
+    'college_president' => [
+        ['label' => 'College Report', 'q' => 'Generate a college-wise participation report.'],
+        ['label' => 'Active Events', 'q' => 'Which events are currently active?'],
+        ['label' => 'Expenses', 'q' => 'Generate the event expense report.'],
+        ['label' => 'Top Participants', 'q' => 'Which students have participated in the maximum number of competitions?'],
+    ],
+    'super_admin' => [
+        ['label' => 'Platform Summary', 'q' => 'Generate a platform administration summary.'],
+        ['label' => 'Current Event Report', 'q' => 'Generate the report for the current event.'],
+        ['label' => 'Expense Summary', 'q' => 'Show the event-wise expense summary.'],
+        ['label' => 'Active Events', 'q' => 'Which events are currently active?'],
+    ],
+    default => [
+        ['label' => 'Open Events', 'q' => 'Which events are currently open for registration?'],
+        ['label' => 'How to Register', 'q' => 'How do I register and create a team?'],
+        ['label' => 'Event Schedule', 'q' => 'What is the event schedule?'],
+        ['label' => 'Verify Certificate', 'q' => 'How do I verify a certificate?'],
+    ],
+};
+?>
 <button type="button" id="dsChatbotFab" class="ds-chatbot-fab" title="Event Assistant" aria-label="Open Assistant">
     <i class="bi bi-chat-dots-fill"></i>
 </button>
 
 <div id="dsChatbotPanel" class="ds-chatbot-panel" role="dialog" aria-label="Drishya Event Assistant">
     <div class="p-3 text-white d-flex align-items-center justify-content-between" style="background: linear-gradient(135deg, #0f172a 0%, #2563eb 100%);">
-        <div class="d-flex align-items-center gap-2">
-            <div class="rounded-circle bg-white bg-opacity-25 d-flex align-items-center justify-content-center" style="width:34px;height:34px;">
+        <div class="d-flex align-items-center gap-2 overflow-hidden">
+            <div class="rounded-circle bg-white bg-opacity-25 d-flex align-items-center justify-content-center flex-shrink-0" style="width:34px;height:34px;">
                 <i class="bi bi-robot"></i>
             </div>
-            <div>
-                <div class="fw-semibold small">Drishya Event Assistant</div>
-                <div class="text-white-50" style="font-size:0.72rem;">Instant FAQ & Workflow Help</div>
+            <div class="overflow-hidden">
+                <div class="fw-semibold small text-truncate">Drishya AI Assistant</div>
+                <div id="dsChatbotSubtitle" class="text-white-50 text-truncate" style="font-size:0.72rem;"><?= esc($chatRoleLabel) ?> Mode</div>
             </div>
         </div>
-        <button type="button" id="dsChatbotClose" class="btn btn-sm btn-link text-white p-0 fs-5">
-            <i class="bi bi-x-lg"></i>
-        </button>
+        <div class="d-flex align-items-center gap-2 flex-shrink-0">
+            <button type="button" id="dsChatbotHistoryBtn" class="btn btn-sm btn-link text-white p-1" title="Previous Conversations" aria-label="Previous Conversations">
+                <i class="bi bi-clock-history"></i>
+            </button>
+            <button type="button" id="dsChatbotNewBtn" class="btn btn-sm btn-link text-white p-1" title="New Chat" aria-label="New Chat">
+                <i class="bi bi-plus-circle"></i>
+            </button>
+            <button type="button" id="dsChatbotExpandBtn" class="btn btn-sm btn-link text-white p-1 d-none d-sm-inline-flex" title="Expand / Compact" aria-label="Toggle Panel Size">
+                <i class="bi bi-arrows-angle-expand"></i>
+            </button>
+            <button type="button" id="dsChatbotClose" class="btn btn-sm btn-link text-white p-0 fs-5" title="Close" aria-label="Close Assistant">
+                <i class="bi bi-x-lg"></i>
+            </button>
+        </div>
+    </div>
+
+    <div id="dsChatbotHistoryDrawer" class="ds-chat-history d-none">
+        <div class="d-flex align-items-center justify-content-between px-3 py-2 border-bottom bg-white">
+            <span class="fw-semibold small text-dark">Previous Conversations</span>
+            <button type="button" id="dsChatbotHistoryClose" class="btn btn-sm btn-link text-muted p-0 small">Back</button>
+        </div>
+        <div id="dsChatbotThreadList" class="p-2"></div>
+    </div>
+
+    <div id="dsChatbotReportDrawer" class="ds-chat-report-drawer d-none">
+        <div class="d-flex align-items-center justify-content-between px-3 py-2 border-bottom bg-white">
+            <span id="dsChatbotReportDrawerTitle" class="fw-semibold small text-dark text-truncate me-2">Report Preview</span>
+            <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                <button type="button" id="dsChatbotReportPrint" class="btn btn-xs btn-outline-primary py-0 px-2" style="font-size:0.74rem;"><i class="bi bi-printer me-1"></i>Print</button>
+                <a id="dsChatbotReportPdf" href="#" target="_blank" class="btn btn-xs btn-primary py-0 px-2" style="font-size:0.74rem;"><i class="bi bi-file-earmark-pdf me-1"></i>PDF</a>
+                <button type="button" id="dsChatbotReportClose" class="btn btn-sm btn-link text-muted p-0 ms-1"><i class="bi bi-x-lg"></i></button>
+            </div>
+        </div>
+        <div id="dsChatbotReportBody" class="p-3 overflow-auto flex-grow-1 bg-white"></div>
     </div>
 
     <div id="dsChatbotMessages" class="ds-chat-messages">
         <div class="ds-chat-bubble bot">
-            Hello<?= ! empty($currentUser['name']) ? ', ' . esc(explode(' ', $currentUser['name'])[0]) : '' ?>! Ask me about event registration, deadlines, anonymous evaluation, lab seats, passes, or certificate verification.
+            Hello<?= ! empty($chatUser['name']) ? ', ' . esc(explode(' ', $chatUser['name'])[0]) : '' ?>! I am your AI Event Assistant. Ask me anything — general questions, programming help, live event &amp; student/evaluation queries, or request a report.
         </div>
-        <div class="d-flex flex-wrap gap-1 mb-2">
-            <button type="button" class="btn btn-xs btn-outline-primary rounded-pill py-1 px-2 ds-chat-quick" style="font-size:0.72rem;" data-q="How do I register and create a team?">Registration & Teams</button>
-            <button type="button" class="btn btn-xs btn-outline-primary rounded-pill py-1 px-2 ds-chat-quick" style="font-size:0.72rem;" data-q="How do project submissions and deadlines work?">Submissions</button>
-            <button type="button" class="btn btn-xs btn-outline-primary rounded-pill py-1 px-2 ds-chat-quick" style="font-size:0.72rem;" data-q="Where do I download my QR Event Pass?">Event Pass</button>
-            <button type="button" class="btn btn-xs btn-outline-primary rounded-pill py-1 px-2 ds-chat-quick" style="font-size:0.72rem;" data-q="How do I verify a certificate?">Certificates</button>
+        <div id="dsChatbotQuickRow" class="d-flex flex-wrap gap-1 mb-2">
+            <?php foreach ($quickPrompts as $qp): ?>
+                <button type="button" class="btn btn-xs btn-outline-primary rounded-pill py-1 px-2 ds-chat-quick" style="font-size:0.72rem;" data-q="<?= esc($qp['q']) ?>"><?= esc($qp['label']) ?></button>
+            <?php endforeach; ?>
         </div>
     </div>
 
     <form id="dsChatbotForm" class="p-2 border-top bg-white d-flex gap-2">
-        <input type="text" id="dsChatbotInput" class="form-control form-control-sm" placeholder="Type your question..." autocomplete="off">
-        <button type="submit" class="btn btn-primary btn-sm px-3"><i class="bi bi-send-fill"></i></button>
+        <input type="text" id="dsChatbotInput" class="form-control form-control-sm" placeholder="Ask anything or request a report..." autocomplete="off">
+        <button type="submit" id="dsChatbotSendBtn" class="btn btn-primary btn-sm px-3"><i class="bi bi-send-fill"></i></button>
     </form>
 </div>

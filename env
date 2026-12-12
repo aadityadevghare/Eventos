@@ -67,3 +67,14 @@
 #--------------------------------------------------------------------
 
 # logger.threshold = 4
+
+#--------------------------------------------------------------------
+# AI CHATBOT ASSISTANT (SERVER-SIDE ONLY)
+#--------------------------------------------------------------------
+# Supported providers: auto | gemini | openai
+# app.aiProvider = 'auto'
+# app.geminiApiKey = ''
+# app.geminiModel = 'gemini-3.5-flash-lite'
+# app.openaiApiKey = ''
+# app.openaiModel = 'gpt-4o-mini'
+# app.aiBaseUrl = 'https://api.openai.com/v1'
