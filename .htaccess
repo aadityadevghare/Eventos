@@ -1,0 +1,13 @@
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Block direct web access to sensitive directories and files
+    RewriteRule ^(app|system|tests|vendor|writable|\.git)/ - [F,L]
+    RewriteRule ^(\.env|composer\.(json|lock)|spark|builds|phpunit\.dist\.xml|README\.md)$ - [F,L]
+
+    # Route everything cleanly into public/ when deployed under htdocs subfolder
+    RewriteCond %{REQUEST_URI} !^.*/public/
+    RewriteRule ^(.*)$ public/$1 [L]
+</IfModule>
+
+Options -Indexes

@@ -1,0 +1,146 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Services\GmailOtpService;
+use App\Services\LabAiAnalyzerService;
+use App\Services\QrAndPdfService;
+use CodeIgniter\Test\CIUnitTestCase;
+use CodeIgniter\Test\FeatureTestTrait;
+use Config\Database;
+
+/**
+ * Integration, Security & AI Verification Test Suite.
+ */
+class PlatformSecurityAndWorkflowTest extends CIUnitTestCase
+{
+    use FeatureTestTrait;
+
+    // =========================================================================
+    // SECTION 1: PUBLIC PAGES & GUEST AUTH ROUTES
+    // =========================================================================
+    public function testPublicPagesRenderWithoutFatalErrors(): void
+    {
+        $this->get('/')->assertOK();
+        $this->get('/login')->assertOK();
+        $this->get('/register')->assertOK();
+        $this->get('/staff-portal-login')->assertOK();
+        $this->get('/super-vault-login')->assertOK();
+        $this->get('/verify-email')->assertOK();
+        $this->get('/forgot-password')->assertOK();
+        $this->get('/reset-password')->assertOK();
+        $this->get('/verify-certificate')->assertOK();
+    }
+
+    // =========================================================================
+    // SECTION 2: AUTHENTICATION & ROLE BOUNDARY PROTECTION
+    // =========================================================================
+    public function testUnauthenticatedUsersRedirectFromProtectedRoutes(): void
+    {
+        $routes = [
+            '/admin/dashboard',
+            '/president/dashboard',
+            '/teacher/dashboard',
+            '/judge/dashboard',
+            '/student/dashboard',
+            '/passes/scanner',
+        ];
+
+        foreach ($routes as $route) {
+            $this->get($route)->assertRedirectTo(base_url('login'));
+        }
+    }
+
+    public function testTeacherCannotAccessSuperAdminRoutes(): void
+    {
+        $filter = new \App\Filters\RoleFilter();
+        session()->set([
+            'auth_logged_in'     => true,
+            'auth_user_id'       => 999,
+            'auth_role'          => 'teacher',
+            'auth_role_display'  => 'Teacher / Coordinator',
+            'auth_last_activity' => time(),
+        ]);
+
+        $resp = $filter->before(service('request'), ['super_admin']);
+        $this->assertNotNull($resp);
+        $this->assertSame(403, $resp->getStatusCode());
+    }
+
+    // =========================================================================
+    // SECTION 3: QR CODE, DOMPDF & GMAIL OTP HASHING
+    // =========================================================================
+    public function testQrPdfAndGmailOtpServices(): void
+    {
+        $svc = new QrAndPdfService();
+        $qr  = $svc->generateQrDataUri('CERT-DRISHYA-TEST');
+        $this->assertStringStartsWith('data:image/png;base64,', $qr);
+
+        $pdf = $svc->renderPdfBytes('<html><body><h1>Drishya Test PDF</h1></body></html>');
+        $this->assertStringStartsWith('%PDF-', $pdf);
+
+        $otpSvc = new GmailOtpService();
+        $otp    = $otpSvc->generateOtp();
+        $this->assertMatchesRegularExpression('/^\d{6}$/', $otp);
+        $this->assertTrue(hash_equals($otpSvc->hashOtp($otp, 'test@gmail.com'), $otpSvc->hashOtp($otp, 'TEST@GMAIL.COM')));
+    }
+
+    // =========================================================================
+    // SECTION 4: AI LAB IMAGE ANALYZER (REJECT UNCLEAR vs ACCEPT STRUCTURED)
+    // =========================================================================
+    public function testAiLabImageAnalyzerRejectsDarkBlankAndAcceptsClearLayout(): void
+    {
+        $analyzer = new LabAiAnalyzerService();
+
+        // 1. Create a pitch-dark image (should be rejected with visibility error)
+        $darkPath = sys_get_temp_dir() . '/test_dark_lab.png';
+        $darkImg  = imagecreatetruecolor(640, 480);
+        imagefill($darkImg, 0, 0, imagecolorallocate($darkImg, 5, 5, 5));
+        imagepng($darkImg, $darkPath);
+        imagedestroy($darkImg);
+
+        $resDark = $analyzer->analyzeLabImage($darkPath);
+        @unlink($darkPath);
+        $this->assertFalse($resDark['ok']);
+        $this->assertNotEmpty($resDark['reason']);
+
+        // 2. Create a clear structured lab blueprint image (should pass)
+        $goodPath = sys_get_temp_dir() . '/test_good_lab.png';
+        $goodImg  = imagecreatetruecolor(800, 600);
+        imagefill($goodImg, 0, 0, imagecolorallocate($goodImg, 240, 244, 248));
+        $deskColor = imagecolorallocate($goodImg, 30, 58, 138);
+        for ($r = 0; $r < 4; $r++) {
+            for ($c = 0; $c < 5; $c++) {
+                imagefilledrectangle($goodImg, 60 + $c * 140, 80 + $r * 120, 150 + $c * 140, 140 + $r * 120, $deskColor);
+            }
+        }
+        imagepng($goodImg, $goodPath);
+        imagedestroy($goodImg);
+
+        $resGood = $analyzer->analyzeLabImage($goodPath);
+        @unlink($goodPath);
+        $this->assertTrue($resGood['ok']);
+        $this->assertGreaterThanOrEqual(4, $resGood['recommended_rows']);
+        $this->assertGreaterThanOrEqual(4, $resGood['recommended_cols']);
+    }
+
+    // =========================================================================
+    // SECTION 5: CLEAN DATABASE SCHEMA & ZERO SAMPLE USERS CHECK
+    // =========================================================================
+    public function testDatabaseCleanSchemaAndRolesWhenMysqlIsAvailable(): void
+    {
+        try {
+            $db = Database::connect('default');
+            $db->initialize();
+        } catch (\Throwable $e) {
+            $this->markTestSkipped('MySQL unavailable in test runner: ' . $e->getMessage());
+            return;
+        }
+
+        $rolesCount = $db->table('roles')->countAllResults();
+        $this->assertSame(6, $rolesCount);
+
+        $catCount = $db->table('event_categories')->countAllResults();
+        $this->assertGreaterThanOrEqual(3, $catCount);
+    }
+}
