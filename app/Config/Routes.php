@@ -10,6 +10,8 @@ $routes->get('setup', 'SetupController::index');
 $routes->post('setup/run', 'SetupController::run');
 $routes->get('verify-certificate', 'VerificationController::index');
 $routes->get('verify-certificate/(:segment)', 'VerificationController::index/$1');
+$routes->post('validate-email', 'Home::validateEmail');
+$routes->get('validate-email', 'Home::validateEmail');
 $routes->post('chatbot/ask', 'ChatbotController::ask');
 $routes->get('chatbot/history', 'ChatbotController::history');
 $routes->get('chatbot/thread/(:segment)', 'ChatbotController::loadThread/$1');
@@ -52,6 +54,8 @@ $routes->group('', ['filter' => 'auth'], static function ($routes) {
     $routes->post('profile/password', 'Auth\LoginController::changePassword');
 
     $routes->get('notifications', 'NotificationController::index');
+    $routes->get('notifications/live', 'NotificationController::live');
+    $routes->post('notifications/broadcast', 'NotificationController::broadcast');
     $routes->post('notifications/read/(:num)', 'NotificationController::markRead/$1');
     $routes->post('notifications/mark-all-read', 'NotificationController::markAllRead');
 });

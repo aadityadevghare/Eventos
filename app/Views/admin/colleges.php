@@ -94,7 +94,7 @@ $defaultCountry = $countryList[0];
                     <div class="col-6"><label class="form-label small fw-semibold">State</label><input type="text" name="state" class="form-control"></div>
                 </div>
                 <div class="mb-2"><label class="form-label small fw-semibold">Address</label><input type="text" name="address" class="form-control" placeholder="Campus / street address"></div>
-                <div class="mb-2"><label class="form-label small fw-semibold">Contact Email</label><input type="email" name="contact_email" class="form-control"></div>
+                <div class="mb-2"><label class="form-label small fw-semibold">Contact Email</label><input type="email" name="contact_email" data-real-email="1" class="form-control"></div>
                 <div class="mb-2">
                     <label class="form-label small fw-semibold">Contact Phone</label>
                     <div class="input-group country-phone-group" data-picker-id="add">
@@ -262,7 +262,7 @@ $defaultCountry = $countryList[0];
                 </div>
                 <div class="col-md-6">
                     <label class="form-label small fw-semibold">Contact Email</label>
-                    <input type="email" name="contact_email" id="editColEmail" class="form-control">
+                    <input type="email" name="contact_email" id="editColEmail" data-real-email="1" class="form-control">
                 </div>
                 <div class="col-md-6">
                     <label class="form-label small fw-semibold">Contact Phone</label>

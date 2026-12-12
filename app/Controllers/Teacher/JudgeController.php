@@ -34,7 +34,7 @@ class JudgeController extends BaseController
     {
         $rules = [
             'name'     => 'required|min_length[2]|max_length[150]',
-            'email'    => 'required|valid_email|is_unique[users.email]',
+            'email'    => 'required|real_email|is_unique[users.email]',
             'password' => 'required|min_length[8]',
         ];
         if (! $this->validate($rules)) {

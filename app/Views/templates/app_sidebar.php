@@ -124,18 +124,16 @@
                 <div class="dropdown">
                     <button class="btn btn-light btn-sm border position-relative" type="button" data-bs-toggle="dropdown" aria-expanded="false">
                         <i class="bi bi-bell"></i>
-                        <?php if (($unreadNotifications ?? 0) > 0): ?>
-                            <span id="dsNotifBadge" class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger" style="font-size:0.65rem;">
-                                <?= (int) $unreadNotifications ?>
-                            </span>
-                        <?php endif; ?>
+                        <span id="dsNotifBadge" class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger <?= ($unreadNotifications ?? 0) > 0 ? '' : 'd-none' ?>" style="font-size:0.65rem;">
+                            <?= (int) ($unreadNotifications ?? 0) ?>
+                        </span>
                     </button>
                     <div class="dropdown-menu dropdown-menu-end shadow-lg border-0 p-0" style="width:330px;">
                         <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
-                            <span class="fw-bold small">Notifications</span>
+                            <span class="fw-bold small">Notifications <span class="badge bg-success-subtle text-success ms-1" style="font-size:0.65rem;">Live</span></span>
                             <button type="button" id="dsMarkAllReadBtn" class="btn btn-link btn-sm p-0 text-decoration-none">Mark all read</button>
                         </div>
-                        <div style="max-height:300px;overflow-y:auto;">
+                        <div id="dsNotifList" style="max-height:300px;overflow-y:auto;">
                             <?php if (empty($recentNotifications)): ?>
                                 <div class="p-4 text-center text-muted small">No notifications yet.</div>
                             <?php else: ?>

@@ -7,6 +7,7 @@ use App\Models\CollegeModel;
 use App\Models\EventModel;
 use App\Models\RegistrationModel;
 use App\Services\AuthService;
+use App\Services\EmailValidationService;
 use CodeIgniter\HTTP\RequestInterface;
 use CodeIgniter\HTTP\ResponseInterface;
 use Psr\Log\LoggerInterface;
@@ -69,5 +70,21 @@ class Home extends BaseController
         }
 
         return redirect()->to((new AuthService())->roleHomeUrl($role));
+    }
+
+    // =========================================================================
+    // SECTION 3: LIVE REAL-EMAIL VALIDATION ENDPOINT
+    // =========================================================================
+    public function validateEmail()
+    {
+        $email  = (string) ($this->request->getPost('email') ?? $this->request->getGet('email') ?? '');
+        $result = (new EmailValidationService())->validate($email, ENVIRONMENT !== 'testing');
+
+        return $this->jsonOk([
+            'valid'      => (bool) $result['ok'],
+            'email'      => $result['email'],
+            'message'    => $result['ok'] ? 'Valid email domain verified (MX record active).' : ($result['error'] ?? 'Invalid email.'),
+            'suggestion' => $result['suggestion'] ?? null,
+        ]);
     }
 }

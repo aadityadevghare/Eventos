@@ -462,6 +462,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Notification quick mark-all-read
     const markAllBtn = document.getElementById('dsMarkAllReadBtn');
+    const notifBadge = document.getElementById('dsNotifBadge');
+    const notifList  = document.getElementById('dsNotifList');
+    const toastWrap  = document.getElementById('dsToastContainer');
+
     markAllBtn?.addEventListener('click', async () => {
         try {
             await fetch(`${baseUrl}notifications/mark-all-read`, {
@@ -471,9 +475,137 @@ document.addEventListener('DOMContentLoaded', () => {
                     'X-CSRF-TOKEN': csrfToken,
                 },
             });
-            const badge = document.getElementById('dsNotifBadge');
-            if (badge) badge.remove();
+            if (notifBadge) {
+                notifBadge.textContent = '0';
+                notifBadge.classList.add('d-none');
+            }
             document.querySelectorAll('.ds-notif-unread').forEach((n) => n.classList.remove('fw-semibold', 'bg-light'));
         } catch (_) {}
+    });
+
+    // Real-time Notification Poller (updates bell badge, dropdown & live toast popups)
+    if (notifList) {
+        let lastNotifId = 0;
+        let notifPollStarted = false;
+
+        const showLiveToast = (item) => {
+            if (!toastWrap || typeof bootstrap === 'undefined') return;
+            const toastEl = document.createElement('div');
+            toastEl.className = 'toast border-0 shadow-lg';
+            toastEl.setAttribute('role', 'alert');
+            const actionHref = item.action_url ? `${baseUrl}${String(item.action_url).replace(/^\/+/, '')}` : `${baseUrl}notifications`;
+            toastEl.innerHTML = `<div class="toast-header bg-primary text-white border-0">`
+                + `<i class="bi bi-bell-fill me-2"></i>`
+                + `<strong class="me-auto text-truncate">${escapeHtml(item.title || 'New Notification')}</strong>`
+                + `<small>Just now</small>`
+                + `<button type="button" class="btn-close btn-close-white ms-2" data-bs-dismiss="toast"></button>`
+                + `</div>`
+                + `<div class="toast-body bg-white small">`
+                + `<div class="text-dark mb-1">${escapeHtml(item.message || '')}</div>`
+                + `<a href="${escapeHtml(actionHref)}" class="text-primary fw-semibold text-decoration-none">Open &rarr;</a>`
+                + `</div>`;
+            toastWrap.appendChild(toastEl);
+            const t = bootstrap.Toast.getOrCreateInstance(toastEl, { delay: 6500 });
+            t.show();
+            toastEl.addEventListener('hidden.bs.toast', () => toastEl.remove());
+        };
+
+        const syncLiveNotifications = async () => {
+            try {
+                const res = await fetch(`${baseUrl}notifications/live?since_id=${lastNotifId}`, {
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                });
+                if (!res.ok) return;
+                const data = await res.json();
+                if (!data.ok) return;
+
+                if (notifBadge) {
+                    const cnt = Number(data.unread_count || 0);
+                    notifBadge.textContent = String(cnt);
+                    notifBadge.classList.toggle('d-none', cnt <= 0);
+                }
+
+                if (Array.isArray(data.recent)) {
+                    if (data.recent.length === 0) {
+                        notifList.innerHTML = '<div class="p-4 text-center text-muted small">No notifications yet.</div>';
+                    } else {
+                        notifList.innerHTML = data.recent.map((n) => {
+                            const href = n.action_url ? `${baseUrl}${String(n.action_url).replace(/^\/+/, '')}` : `${baseUrl}notifications`;
+                            const unreadCls = Number(n.is_read) === 0 ? 'bg-light fw-semibold' : '';
+                            const msg = String(n.message || '');
+                            const shortMsg = msg.length > 80 ? msg.slice(0, 77) + '...' : msg;
+                            return `<a href="${escapeHtml(href)}" class="dropdown-item py-2 px-3 border-bottom text-wrap ds-notif-unread ${unreadCls}">`
+                                + `<div class="small">${escapeHtml(n.title || '')}</div>`
+                                + `<div class="text-muted" style="font-size:0.75rem;">${escapeHtml(shortMsg)}</div>`
+                                + `<div class="text-muted mt-1" style="font-size:0.68rem;">${escapeHtml(n.time_ago || '')}</div>`
+                                + `</a>`;
+                        }).join('');
+                    }
+                }
+
+                if (notifPollStarted && Array.isArray(data.new_items) && data.new_items.length > 0) {
+                    data.new_items.forEach(showLiveToast);
+                }
+                if (Number(data.latest_id || 0) > lastNotifId) {
+                    lastNotifId = Number(data.latest_id);
+                }
+                notifPollStarted = true;
+            } catch (_) {}
+        };
+
+        syncLiveNotifications();
+        setInterval(syncLiveNotifications, 5000);
+    }
+
+    // Real-Time Email Validation (blocks disposable, typo & fake domains before submit)
+    document.querySelectorAll('input[data-real-email="1"]').forEach((emailInput) => {
+        const feedback = document.createElement('div');
+        feedback.className = 'small mt-1 d-none';
+        emailInput.insertAdjacentElement('afterend', feedback);
+        let timer = null;
+
+        const runCheck = async () => {
+            const val = emailInput.value.trim();
+            if (!val) {
+                emailInput.setCustomValidity('');
+                emailInput.classList.remove('is-valid', 'is-invalid');
+                feedback.classList.add('d-none');
+                return;
+            }
+            try {
+                const body = new URLSearchParams({ email: val });
+                const res  = await fetch(`${baseUrl}validate-email`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+                        'X-Requested-With': 'XMLHttpRequest',
+                        'X-CSRF-TOKEN': csrfToken,
+                    },
+                    body: body.toString(),
+                });
+                const data = await res.json();
+                feedback.classList.remove('d-none', 'text-success', 'text-danger');
+                if (data.valid) {
+                    emailInput.setCustomValidity('');
+                    emailInput.classList.remove('is-invalid');
+                    emailInput.classList.add('is-valid');
+                    feedback.classList.add('text-success');
+                    feedback.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i>' + escapeHtml(data.message || 'Valid email domain');
+                } else {
+                    emailInput.setCustomValidity(data.message || 'Please enter a genuine email address.');
+                    emailInput.classList.remove('is-valid');
+                    emailInput.classList.add('is-invalid');
+                    feedback.classList.add('text-danger');
+                    feedback.innerHTML = '<i class="bi bi-exclamation-circle-fill me-1"></i>' + escapeHtml(data.message || 'Invalid email');
+                }
+            } catch (_) {}
+        };
+
+        emailInput.addEventListener('blur', runCheck);
+        emailInput.addEventListener('input', () => {
+            emailInput.setCustomValidity('');
+            clearTimeout(timer);
+            timer = setTimeout(runCheck, 600);
+        });
     });
 });

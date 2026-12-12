@@ -61,8 +61,9 @@ class SettingsController extends BaseController
     public function storeCollege()
     {
         $rules = [
-            'name' => 'required|min_length[3]|max_length[180]',
-            'code' => 'required|alpha_dash|max_length[40]|is_unique[colleges.code]',
+            'name'          => 'required|min_length[3]|max_length[180]',
+            'code'          => 'required|alpha_dash|max_length[40]|is_unique[colleges.code]',
+            'contact_email' => 'permit_empty|real_email|max_length[150]',
         ];
         if (! $this->validate($rules)) {
             return redirect()->back()->withInput()->with('error', implode(' ', $this->validator->getErrors()));
@@ -100,8 +101,9 @@ class SettingsController extends BaseController
         }
 
         $rules = [
-            'name' => 'required|min_length[3]|max_length[180]',
-            'code' => "required|alpha_dash|max_length[40]|is_unique[colleges.code,id,{$id}]",
+            'name'          => 'required|min_length[3]|max_length[180]',
+            'code'          => "required|alpha_dash|max_length[40]|is_unique[colleges.code,id,{$id}]",
+            'contact_email' => 'permit_empty|real_email|max_length[150]',
         ];
         if (! $this->validate($rules)) {
             return redirect()->back()->withInput()->with('error', implode(' ', $this->validator->getErrors()));

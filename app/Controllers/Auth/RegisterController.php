@@ -81,7 +81,7 @@ class RegisterController extends BaseController
 
         $rules = [
             'name'             => ['label' => 'Full Name', 'rules' => 'required|min_length[2]|max_length[150]'],
-            'email'            => ['label' => 'Gmail Address', 'rules' => 'required|valid_email|max_length[150]|' . $emailUniqueRule],
+            'email'            => ['label' => 'Gmail Address', 'rules' => 'required|real_email|max_length[150]|' . $emailUniqueRule],
             'username'         => [
                 'label'  => 'Preferred Username',
                 'rules'  => 'permit_empty|alpha_dash|min_length[3]|max_length[60]|' . $usernameUniqueRule,

@@ -70,7 +70,7 @@
             <div class="modal-header"><h5 class="modal-title fw-bold">Create Platform User Account</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
             <div class="modal-body row g-3">
                 <div class="col-md-6"><label class="form-label small fw-semibold">Full Name *</label><input type="text" name="name" class="form-control" required></div>
-                <div class="col-md-6"><label class="form-label small fw-semibold">Email *</label><input type="email" name="email" class="form-control" required></div>
+                <div class="col-md-6"><label class="form-label small fw-semibold">Email *</label><input type="email" name="email" data-real-email="1" class="form-control" required></div>
                 <div class="col-md-6"><label class="form-label small fw-semibold">Username (Optional)</label><input type="text" name="username" class="form-control"></div>
                 <div class="col-md-6">
                     <label class="form-label small fw-semibold">Role *</label>

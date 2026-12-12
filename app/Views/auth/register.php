@@ -22,7 +22,7 @@
                         </div>
                         <div class="col-md-6">
                             <label class="form-label small fw-semibold">Gmail Address *</label>
-                            <input type="email" name="email" class="form-control" value="<?= old('email') ?>" placeholder="yourname@gmail.com" required>
+                            <input type="email" name="email" data-real-email="1" class="form-control" value="<?= old('email') ?>" placeholder="yourname@gmail.com" required>
                         </div>
                         <div class="col-md-6">
                             <label class="form-label small fw-semibold">Preferred Username</label>

@@ -42,7 +42,7 @@ class UserController extends BaseController
     {
         $rules = [
             'name'     => 'required|min_length[2]|max_length[150]',
-            'email'    => 'required|valid_email|is_unique[users.email]',
+            'email'    => 'required|real_email|is_unique[users.email]',
             'username' => 'permit_empty|alpha_dash|min_length[3]|max_length[60]|is_unique[users.username]',
             'role_id'  => 'required|integer',
             'password' => 'required|min_length[8]|max_length[100]',
