@@ -2,7 +2,6 @@
 
 namespace App\Controllers;
 
-use App\Models\ChatbotFaqModel;
 use App\Models\ChatConversationModel;
 use App\Models\ChatMessageModel;
 use App\Services\AIProviderService;
@@ -172,43 +171,21 @@ class ChatbotController extends BaseController
 
     public function manage(): string
     {
-        $faqs = (new ChatbotFaqModel($this->db))->getAllOrdered();
+        $threadModel  = new ChatConversationModel($this->db);
+        $messageModel = new ChatMessageModel($this->db);
+        $aiStatus     = (new AIProviderService())->getStatus();
+        $userId       = $this->currentUserId();
 
         return $this->appTemplate('chatbot/manage', [
-            'pageTitle'    => 'Chatbot Knowledge Base (FAQs)',
-            'pageSubtitle' => 'Manage role-aware questions, keywords, and automated answers',
-            'faqs'         => $faqs,
+            'pageTitle'     => 'Drishya AI Insights Studio',
+            'pageSubtitle'  => 'Full-page conversational AI workspace, one-click platform reports, and live analytics',
+            'aiStatus'      => $aiStatus,
+            'stats'         => [
+                'threads'  => $threadModel->countAllThreads(),
+                'messages' => $messageModel->countAllMessages(),
+                'reports'  => $messageModel->countGeneratedReports(),
+            ],
+            'recentReports' => $userId > 0 ? $messageModel->getRecentReportsForUser($userId, 8) : [],
         ]);
-    }
-
-    public function storeFaq()
-    {
-        $question = trim((string) $this->request->getPost('question'));
-        $answer   = trim((string) $this->request->getPost('answer'));
-        if ($question === '' || $answer === '') {
-            return redirect()->back()->with('error', 'Question and answer are required.');
-        }
-
-        $now = date('Y-m-d H:i:s');
-        (new ChatbotFaqModel($this->db))->insert([
-            'category'   => trim((string) ($this->request->getPost('category') ?: 'General')),
-            'role_scope' => (string) ($this->request->getPost('role_scope') ?: 'all'),
-            'question'   => $question,
-            'keywords'   => trim((string) $this->request->getPost('keywords')),
-            'answer'     => $answer,
-            'sort_order' => (int) ($this->request->getPost('sort_order') ?: 10),
-            'is_active'  => 1,
-            'created_by' => $this->currentUserId(),
-            'created_at' => $now,
-            'updated_at' => $now,
-        ]);
-
-        return redirect()->to(base_url('chatbot/manage'))->with('success', 'Chatbot FAQ added.');
-    }
-
-    public function deleteFaq(int $id)
-    {
-        (new ChatbotFaqModel($this->db))->delete($id);
-        return redirect()->to(base_url('chatbot/manage'))->with('success', 'FAQ removed.');
     }
 }

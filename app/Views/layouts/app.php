@@ -52,7 +52,7 @@ $isActive  = static fn (string $prefix): string => str_starts_with($uriPath, tri
                 <a href="<?= base_url('passes/scanner') ?>" class="ds-nav-link <?= $isActive('passes') ?>"><i class="bi bi-qr-code-scan"></i> Event Pass Scanner</a>
                 <a href="<?= base_url('expenses') ?>" class="ds-nav-link <?= $isActive('expenses') ?>"><i class="bi bi-cash-stack"></i> Expense Management</a>
                 <a href="<?= base_url('reports') ?>" class="ds-nav-link <?= $isActive('reports') ?>"><i class="bi bi-bar-chart-line"></i> Reports & Analytics</a>
-                <a href="<?= base_url('chatbot/manage') ?>" class="ds-nav-link <?= $isActive('chatbot/manage') ?>"><i class="bi bi-robot"></i> Chatbot FAQs</a>
+                <a href="<?= base_url('chatbot/manage') ?>" class="ds-nav-link <?= $isActive('chatbot/manage') ?>"><i class="bi bi-stars"></i> AI Insights Studio</a>
 
             <?php elseif ($role === 'college_president'): ?>
                 <div class="ds-nav-section">Executive Overview</div>
@@ -80,7 +80,7 @@ $isActive  = static fn (string $prefix): string => str_starts_with($uriPath, tri
                 <a href="<?= base_url('passes/scanner') ?>" class="ds-nav-link <?= $isActive('passes') ?>"><i class="bi bi-qr-code-scan"></i> Event Pass Scanner</a>
                 <a href="<?= base_url('expenses') ?>" class="ds-nav-link <?= $isActive('expenses') ?>"><i class="bi bi-wallet2"></i> Expense Management</a>
                 <a href="<?= base_url('reports') ?>" class="ds-nav-link <?= $isActive('reports') ?>"><i class="bi bi-bar-chart-fill"></i> Reports & Exports</a>
-                <a href="<?= base_url('chatbot/manage') ?>" class="ds-nav-link <?= $isActive('chatbot/manage') ?>"><i class="bi bi-robot"></i> Chatbot FAQs</a>
+                <a href="<?= base_url('chatbot/manage') ?>" class="ds-nav-link <?= $isActive('chatbot/manage') ?>"><i class="bi bi-stars"></i> AI Insights Studio</a>
 
             <?php elseif ($role === 'judge'): ?>
                 <div class="ds-nav-section">Anonymous Judging</div>

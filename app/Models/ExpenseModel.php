@@ -100,9 +100,14 @@ class ExpenseModel extends Model
         return $row ?: null;
     }
 
-    public function categorySlugExists(string $slug): bool
+    public function categorySlugExists(string $slug, int $ignoreId = 0): bool
     {
-        return $this->db->table('expense_categories')->where('slug', $slug)->countAllResults() > 0;
+        $b = $this->db->table('expense_categories')->where('slug', $slug);
+        if ($ignoreId > 0) {
+            $b->where('id !=', $ignoreId);
+        }
+
+        return $b->countAllResults() > 0;
     }
 
     public function insertCategory(array $data): int

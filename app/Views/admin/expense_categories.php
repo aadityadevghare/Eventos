@@ -25,10 +25,15 @@
                                 <td><span class="badge bg-light text-dark border"><?= (int) $cat['usage_count'] ?></span></td>
                                 <td><?= (int) $cat['is_active'] === 1 ? status_badge('active') : status_badge('cancelled') ?></td>
                                 <td>
-                                    <form action="<?= base_url('admin/expense-categories/toggle/' . $cat['id']) ?>" method="post">
-                                        <?= csrf_field() ?>
-                                        <button class="btn btn-sm btn-outline-secondary">Toggle</button>
-                                    </form>
+                                    <button type="button" class="btn btn-sm btn-outline-primary edit-expense-cat-btn"
+                                            data-bs-toggle="modal" data-bs-target="#editExpenseCatModal"
+                                            data-id="<?= (int) $cat['id'] ?>"
+                                            data-name="<?= esc($cat['name']) ?>"
+                                            data-description="<?= esc($cat['description'] ?? '') ?>"
+                                            data-active="<?= (int) $cat['is_active'] ?>"
+                                            title="Edit Expense Category">
+                                        <i class="bi bi-pencil"></i> Edit
+                                    </button>
                                 </td>
                             </tr>
                         <?php endforeach; ?>
@@ -38,3 +43,49 @@
         </div>
     </div>
 </div>
+
+<!-- Edit Expense Category Modal -->
+<div class="modal fade" id="editExpenseCatModal" tabindex="-1">
+    <div class="modal-dialog">
+        <form id="editExpenseCatForm" method="post" class="modal-content">
+            <?= csrf_field() ?>
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Edit Expense Category</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Category Name *</label>
+                    <input type="text" name="name" id="editExpCatName" class="form-control" required>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Description</label>
+                    <textarea name="description" id="editExpCatDesc" class="form-control" rows="3"></textarea>
+                </div>
+                <div class="mb-0">
+                    <label class="form-label small fw-semibold">Status</label>
+                    <select name="is_active" id="editExpCatActive" class="form-select">
+                        <option value="1">Active</option>
+                        <option value="0">Inactive</option>
+                    </select>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-primary">Save Changes</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+document.querySelectorAll('.edit-expense-cat-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+        const id = btn.dataset.id;
+        document.getElementById('editExpenseCatForm').action = '<?= base_url('admin/expense-categories/update/') ?>' + id;
+        document.getElementById('editExpCatName').value = btn.dataset.name || '';
+        document.getElementById('editExpCatDesc').value = btn.dataset.description || '';
+        document.getElementById('editExpCatActive').value = btn.dataset.active === '1' ? '1' : '0';
+    });
+});
+</script>

@@ -33,10 +33,29 @@ class SettingsController extends BaseController
     public function colleges(): string
     {
         return $this->appTemplate('admin/colleges', [
-            'pageTitle'    => 'College & Institution Registry',
-            'pageSubtitle' => 'Manage participating institutions across the platform',
-            'colleges'     => $this->collegeModel->getAllWithCounts(),
+            'pageTitle'       => 'College & Institution Registry',
+            'pageSubtitle'    => 'Manage participating institutions across the platform',
+            'colleges'        => $this->collegeModel->getAllWithCounts(),
+            'deletedColleges' => $this->collegeModel->getDeletedWithCounts(),
         ]);
+    }
+
+    protected function formatCollegePhone(string $countryCode, string $phone): string
+    {
+        $cleanPhone = preg_replace('/\s+/', ' ', trim($phone)) ?? '';
+        if ($cleanPhone === '') {
+            return '';
+        }
+        if (str_starts_with($cleanPhone, '+')) {
+            return substr($cleanPhone, 0, 30);
+        }
+
+        $cleanCode = preg_replace('/[^0-9+]/', '', trim($countryCode)) ?? '';
+        if ($cleanCode !== '' && ! str_starts_with($cleanCode, '+')) {
+            $cleanCode = '+' . $cleanCode;
+        }
+
+        return substr(trim($cleanCode . ' ' . $cleanPhone), 0, 30);
     }
 
     public function storeCollege()
@@ -49,14 +68,20 @@ class SettingsController extends BaseController
             return redirect()->back()->withInput()->with('error', implode(' ', $this->validator->getErrors()));
         }
 
-        $now = date('Y-m-d H:i:s');
+        $now   = date('Y-m-d H:i:s');
+        $phone = $this->formatCollegePhone(
+            (string) $this->request->getPost('country_code'),
+            (string) $this->request->getPost('contact_phone')
+        );
+
         $this->collegeModel->insert([
             'name'          => trim((string) $this->request->getPost('name')),
             'code'          => strtoupper(trim((string) $this->request->getPost('code'))),
             'city'          => trim((string) $this->request->getPost('city')),
             'state'         => trim((string) $this->request->getPost('state')),
+            'address'       => trim((string) $this->request->getPost('address')),
             'contact_email' => trim((string) $this->request->getPost('contact_email')),
-            'contact_phone' => trim((string) $this->request->getPost('contact_phone')),
+            'contact_phone' => $phone,
             'website'       => trim((string) $this->request->getPost('website')),
             'is_active'     => 1,
             'created_at'    => $now,
@@ -67,16 +92,87 @@ class SettingsController extends BaseController
         return redirect()->to(base_url('admin/colleges'))->with('success', 'College added successfully.');
     }
 
+    public function updateCollege(int $id)
+    {
+        $col = $this->collegeModel->find($id);
+        if (! $col || ! empty($col['deleted_at'])) {
+            return redirect()->back()->with('error', 'College not found.');
+        }
+
+        $rules = [
+            'name' => 'required|min_length[3]|max_length[180]',
+            'code' => "required|alpha_dash|max_length[40]|is_unique[colleges.code,id,{$id}]",
+        ];
+        if (! $this->validate($rules)) {
+            return redirect()->back()->withInput()->with('error', implode(' ', $this->validator->getErrors()));
+        }
+
+        $name  = trim((string) $this->request->getPost('name'));
+        $phone = $this->formatCollegePhone(
+            (string) $this->request->getPost('country_code'),
+            (string) $this->request->getPost('contact_phone')
+        );
+
+        $this->collegeModel->update($id, [
+            'name'          => $name,
+            'code'          => strtoupper(trim((string) $this->request->getPost('code'))),
+            'city'          => trim((string) $this->request->getPost('city')),
+            'state'         => trim((string) $this->request->getPost('state')),
+            'address'       => trim((string) $this->request->getPost('address')),
+            'contact_email' => trim((string) $this->request->getPost('contact_email')),
+            'contact_phone' => $phone,
+            'website'       => trim((string) $this->request->getPost('website')),
+            'is_active'     => (int) ($this->request->getPost('is_active') ?? 1) === 1 ? 1 : 0,
+            'updated_at'    => date('Y-m-d H:i:s'),
+        ]);
+
+        $this->audit->log('college.update', 'colleges', 'Updated college ' . $name, 'colleges', $id);
+        return redirect()->to(base_url('admin/colleges'))->with('success', 'College details updated.');
+    }
+
     public function toggleCollege(int $id)
     {
         $col = $this->collegeModel->find($id);
-        if (! $col) {
+        if (! $col || ! empty($col['deleted_at'])) {
             return redirect()->back()->with('error', 'College not found.');
         }
         $next = (int) $col['is_active'] === 1 ? 0 : 1;
         $this->collegeModel->update($id, ['is_active' => $next, 'updated_at' => date('Y-m-d H:i:s')]);
         $this->audit->log('college.toggle', 'colleges', 'Toggled college ' . $col['name'], 'colleges', $id);
         return redirect()->to(base_url('admin/colleges'))->with('success', 'College status updated.');
+    }
+
+    public function deleteCollege(int $id)
+    {
+        $col = $this->collegeModel->find($id);
+        if (! $col || ! empty($col['deleted_at'])) {
+            return redirect()->back()->with('error', 'College not found.');
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $this->collegeModel->update($id, [
+            'is_active'  => 0,
+            'deleted_at' => $now,
+            'updated_at' => $now,
+        ]);
+        $this->audit->log('college.delete', 'colleges', 'Deleted college ' . $col['name'], 'colleges', $id);
+        return redirect()->to(base_url('admin/colleges'))->with('success', 'College "' . $col['name'] . '" deleted. You can restore it anytime from Deleted Colleges.');
+    }
+
+    public function restoreCollege(int $id)
+    {
+        $col = $this->collegeModel->find($id);
+        if (! $col || empty($col['deleted_at'])) {
+            return redirect()->back()->with('error', 'Deleted college record not found.');
+        }
+
+        $this->collegeModel->update($id, [
+            'is_active'  => 1,
+            'deleted_at' => null,
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+        $this->audit->log('college.restore', 'colleges', 'Restored college ' . $col['name'], 'colleges', $id);
+        return redirect()->to(base_url('admin/colleges'))->with('success', 'College "' . $col['name'] . '" restored successfully.');
     }
 
     public function expenseCategories(): string
@@ -114,15 +210,33 @@ class SettingsController extends BaseController
         return redirect()->to(base_url('admin/expense-categories'))->with('success', 'Expense category added.');
     }
 
-    public function toggleExpenseCategory(int $id)
+    public function updateExpenseCategory(int $id)
     {
         $cat = $this->expenseModel->findCategoryById($id);
         if (! $cat) {
             return redirect()->back()->with('error', 'Category not found.');
         }
-        $next = (int) $cat['is_active'] === 1 ? 0 : 1;
-        $this->expenseModel->updateCategory($id, ['is_active' => $next, 'updated_at' => date('Y-m-d H:i:s')]);
-        return redirect()->to(base_url('admin/expense-categories'))->with('success', 'Expense category status updated.');
+
+        $name = trim((string) $this->request->getPost('name'));
+        if ($name === '') {
+            return redirect()->back()->with('error', 'Category name is required.');
+        }
+
+        $slug = url_title($name, '-', true);
+        if ($this->expenseModel->categorySlugExists($slug, $id)) {
+            return redirect()->back()->with('error', 'Another expense category already uses that name.');
+        }
+
+        $this->expenseModel->updateCategory($id, [
+            'name'        => $name,
+            'slug'        => $slug,
+            'description' => trim((string) $this->request->getPost('description')),
+            'is_active'   => (int) ($this->request->getPost('is_active') ?? 1) === 1 ? 1 : 0,
+            'updated_at'  => date('Y-m-d H:i:s'),
+        ]);
+
+        $this->audit->log('expense_category.update', 'expenses', 'Updated expense category: ' . $name, 'expense_categories', $id);
+        return redirect()->to(base_url('admin/expense-categories'))->with('success', 'Expense category updated.');
     }
 
     public function settings(): string

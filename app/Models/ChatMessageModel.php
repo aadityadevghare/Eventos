@@ -79,4 +79,28 @@ class ChatMessageModel extends Model
 
         return $row ?: null;
     }
+
+    public function countAllMessages(): int
+    {
+        return (int) $this->db->table($this->table)->countAllResults();
+    }
+
+    public function countGeneratedReports(): int
+    {
+        return (int) $this->db->table($this->table)
+            ->where('report_html IS NOT NULL', null, false)
+            ->countAllResults();
+    }
+
+    public function getRecentReportsForUser(int $userId, int $limit = 8): array
+    {
+        return $this->db->table($this->table)
+            ->select('id, user_message, report_title, created_at')
+            ->where('user_id', $userId)
+            ->where('report_html IS NOT NULL', null, false)
+            ->orderBy('id', 'DESC')
+            ->limit(max(1, min(20, $limit)))
+            ->get()
+            ->getResultArray();
+    }
 }

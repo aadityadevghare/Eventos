@@ -54,12 +54,6 @@
                                     <i class="bi bi-power"></i>
                                 </button>
                             </form>
-                            <form action="<?= base_url('admin/users/delete/' . $u['id']) ?>" method="post" class="d-inline">
-                                <?= csrf_field() ?>
-                                <button type="submit" class="btn btn-sm btn-outline-danger" data-confirm="Remove this user account?">
-                                    <i class="bi bi-trash"></i>
-                                </button>
-                            </form>
                         </td>
                     </tr>
                 <?php endforeach; ?>

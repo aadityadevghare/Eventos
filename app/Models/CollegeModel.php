@@ -23,13 +23,25 @@ class CollegeModel extends Model
         'is_active',
         'created_at',
         'updated_at',
+        'deleted_at',
     ];
 
     public function getAllWithCounts(): array
     {
         return $this->db->table($this->table . ' c')
             ->select('c.*, (SELECT COUNT(*) FROM events e WHERE e.college_id = c.id AND e.deleted_at IS NULL) AS event_count, (SELECT COUNT(*) FROM users u WHERE u.college_id = c.id AND u.deleted_at IS NULL) AS user_count')
+            ->where('c.deleted_at IS NULL', null, false)
             ->orderBy('c.name', 'ASC')
+            ->get()
+            ->getResultArray();
+    }
+
+    public function getDeletedWithCounts(): array
+    {
+        return $this->db->table($this->table . ' c')
+            ->select('c.*, (SELECT COUNT(*) FROM events e WHERE e.college_id = c.id AND e.deleted_at IS NULL) AS event_count, (SELECT COUNT(*) FROM users u WHERE u.college_id = c.id AND u.deleted_at IS NULL) AS user_count')
+            ->where('c.deleted_at IS NOT NULL', null, false)
+            ->orderBy('c.deleted_at', 'DESC')
             ->get()
             ->getResultArray();
     }
@@ -38,6 +50,7 @@ class CollegeModel extends Model
     {
         return $this->db->table($this->table)
             ->where('is_active', 1)
+            ->where('deleted_at IS NULL', null, false)
             ->orderBy('name', 'ASC')
             ->get()
             ->getResultArray();
@@ -47,6 +60,7 @@ class CollegeModel extends Model
     {
         return (int) $this->db->table($this->table)
             ->where('is_active', 1)
+            ->where('deleted_at IS NULL', null, false)
             ->countAllResults();
     }
 }

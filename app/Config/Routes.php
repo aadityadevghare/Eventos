@@ -63,15 +63,17 @@ $routes->group('admin', ['filter' => ['auth', 'role:super_admin']], static funct
     $routes->post('users/store', 'Admin\UserController::store');
     $routes->post('users/update/(:num)', 'Admin\UserController::update/$1');
     $routes->post('users/toggle/(:num)', 'Admin\UserController::toggleStatus/$1');
-    $routes->post('users/delete/(:num)', 'Admin\UserController::delete/$1');
 
     $routes->get('colleges', 'Admin\SettingsController::colleges');
     $routes->post('colleges/store', 'Admin\SettingsController::storeCollege');
+    $routes->post('colleges/update/(:num)', 'Admin\SettingsController::updateCollege/$1');
     $routes->post('colleges/toggle/(:num)', 'Admin\SettingsController::toggleCollege/$1');
+    $routes->post('colleges/delete/(:num)', 'Admin\SettingsController::deleteCollege/$1');
+    $routes->post('colleges/restore/(:num)', 'Admin\SettingsController::restoreCollege/$1');
 
     $routes->get('expense-categories', 'Admin\SettingsController::expenseCategories');
     $routes->post('expense-categories/store', 'Admin\SettingsController::storeExpenseCategory');
-    $routes->post('expense-categories/toggle/(:num)', 'Admin\SettingsController::toggleExpenseCategory/$1');
+    $routes->post('expense-categories/update/(:num)', 'Admin\SettingsController::updateExpenseCategory/$1');
 
     $routes->get('settings', 'Admin\SettingsController::settings');
     $routes->post('settings/save', 'Admin\SettingsController::saveSettings');
@@ -213,6 +215,4 @@ $routes->group('reports', ['filter' => ['auth', 'role:super_admin,college_presid
 });
 $routes->group('chatbot', ['filter' => ['auth', 'role:super_admin,teacher']], static function ($routes) {
     $routes->get('manage', 'ChatbotController::manage');
-    $routes->post('faqs/store', 'ChatbotController::storeFaq');
-    $routes->post('faqs/delete/(:num)', 'ChatbotController::deleteFaq/$1');
 });

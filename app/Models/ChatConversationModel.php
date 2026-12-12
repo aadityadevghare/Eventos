@@ -100,4 +100,9 @@ class ChatConversationModel extends Model
                 ->where('session_token', $sessionToken !== '' ? $sessionToken : 'guest');
         }
     }
+
+    public function countAllThreads(): int
+    {
+        return (int) $this->db->table($this->table)->countAllResults();
+    }
 }
