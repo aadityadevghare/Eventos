@@ -1,3 +1,17 @@
+<?php $_dashUser = $currentUser ?? current_user(); ?>
+<div class="ds-welcome-banner">
+    <div>
+        <span class="ds-welcome-kicker"><i class="bi bi-stars"></i> <?= esc($_dashUser['role_display'] ?? 'Participant') ?> Portal</span>
+        <h2 class="ds-welcome-title">Welcome back, <?= esc($_dashUser['name'] ?? 'Participant') ?></h2>
+        <p class="ds-welcome-sub">Manage your event registrations, team credentials, project submissions, 3D lab seats, QR passes, and certificates.</p>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <a href="<?= base_url('student/events') ?>" class="btn btn-primary btn-sm px-3"><i class="bi bi-compass me-1"></i> Browse Events</a>
+        <a href="<?= base_url('student/passes') ?>" class="btn btn-outline-primary btn-sm px-3"><i class="bi bi-qr-code me-1"></i> Event Passes</a>
+        <a href="<?= base_url('student/certificates') ?>" class="btn btn-outline-primary btn-sm px-3"><i class="bi bi-award me-1"></i> Certificates</a>
+    </div>
+</div>
+
 <div class="row g-3 mb-4">
     <div class="col-6 col-md-3">
         <div class="ds-stat-card">

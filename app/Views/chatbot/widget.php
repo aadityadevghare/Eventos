@@ -47,7 +47,7 @@ $quickPrompts = match ($chatRole) {
 </button>
 
 <div id="dsChatbotPanel" class="ds-chatbot-panel" role="dialog" aria-label="Drishya Event Assistant">
-    <div class="p-3 text-white d-flex align-items-center justify-content-between" style="background: linear-gradient(135deg, #0f172a 0%, #2563eb 100%);">
+    <div class="p-3 text-white d-flex align-items-center justify-content-between" style="background: linear-gradient(135deg, #101016 0%, #6D28D9 100%);">
         <div class="d-flex align-items-center gap-2 overflow-hidden">
             <div class="rounded-circle bg-white bg-opacity-25 d-flex align-items-center justify-content-center flex-shrink-0" style="width:34px;height:34px;">
                 <i class="bi bi-robot"></i>

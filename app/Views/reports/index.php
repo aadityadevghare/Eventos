@@ -265,7 +265,7 @@ document.addEventListener('DOMContentLoaded', () => {
         type: 'bar',
         data: {
             labels: rows.map(r => r.college_name),
-            datasets: [{ label: 'Participants', data: rows.map(r => parseInt(r.total_participants, 10)), backgroundColor: '#2563eb' }]
+            datasets: [{ label: 'Participants', data: rows.map(r => parseInt(r.total_participants, 10)), backgroundColor: '#8B5CF6', borderRadius: 6 }]
         },
         options: { plugins: { legend: { display: false } } }
     });

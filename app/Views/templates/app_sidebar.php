@@ -106,12 +106,19 @@
 
     <div class="ds-main">
         <header class="ds-topbar">
-            <div class="d-flex align-items-center gap-3">
-                <button type="button" id="dsSidebarToggle" class="btn btn-light btn-sm border"><i class="bi bi-list fs-5"></i></button>
-                <div>
-                    <h1 class="h6 fw-bold mb-0"><?= esc($pageTitle ?? 'Dashboard') ?></h1>
+            <div class="d-flex align-items-center gap-3 min-w-0">
+                <button type="button" id="dsSidebarToggle" class="btn btn-light btn-sm border" aria-label="Toggle Sidebar"><i class="bi bi-list fs-5"></i></button>
+                <div class="min-w-0">
+                    <nav class="ds-breadcrumb" aria-label="Breadcrumb">
+                        <span>Drishya EventOS</span>
+                        <span aria-hidden="true">/</span>
+                        <span><?= esc($user['role_display'] ?? 'Workspace') ?></span>
+                        <span aria-hidden="true">/</span>
+                        <span class="crumb-active text-truncate"><?= esc($pageTitle ?? 'Dashboard') ?></span>
+                    </nav>
+                    <h1 class="h5 fw-bold mb-0 text-truncate"><?= esc($pageTitle ?? 'Dashboard') ?></h1>
                     <?php if (! empty($pageSubtitle)): ?>
-                        <div class="text-muted" style="font-size:0.75rem;"><?= esc($pageSubtitle) ?></div>
+                        <div class="text-muted text-truncate" style="font-size:0.74rem;"><?= esc($pageSubtitle) ?></div>
                     <?php endif; ?>
                 </div>
             </div>

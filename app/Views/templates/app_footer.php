@@ -13,6 +13,18 @@
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script>
+if (typeof Chart !== 'undefined') {
+    Chart.defaults.color = '#A1A1AA';
+    Chart.defaults.borderColor = '#2A2A2E';
+    Chart.defaults.plugins.legend.labels.color = '#E4E4E7';
+    Chart.defaults.plugins.tooltip.backgroundColor = '#171719';
+    Chart.defaults.plugins.tooltip.titleColor = '#FFFFFF';
+    Chart.defaults.plugins.tooltip.bodyColor = '#D8B4FE';
+    Chart.defaults.plugins.tooltip.borderColor = '#8B5CF6';
+    Chart.defaults.plugins.tooltip.borderWidth = 1;
+}
+</script>
 <script src="<?= base_url('assets/js/app.js') ?>"></script>
 <?= $extraScripts ?? '' ?>
 </body>

@@ -1,3 +1,17 @@
+<?php $_dashUser = $currentUser ?? current_user(); ?>
+<div class="ds-welcome-banner">
+    <div>
+        <span class="ds-welcome-kicker"><i class="bi bi-shield-lock"></i> <?= esc($_dashUser['role_display'] ?? 'Super Admin') ?> Workspace</span>
+        <h2 class="ds-welcome-title">Welcome back, <?= esc($_dashUser['name'] ?? 'Administrator') ?></h2>
+        <p class="ds-welcome-sub">Monitor institutions, platform governance, live events, certificates, and audit activity from one command center.</p>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <a href="<?= base_url('admin/users') ?>" class="btn btn-primary btn-sm px-3"><i class="bi bi-people-fill me-1"></i> Accounts</a>
+        <a href="<?= base_url('teacher/events') ?>" class="btn btn-outline-primary btn-sm px-3"><i class="bi bi-calendar-event me-1"></i> Events</a>
+        <a href="<?= base_url('chatbot/manage') ?>" class="btn btn-outline-primary btn-sm px-3"><i class="bi bi-stars me-1"></i> AI Insights</a>
+    </div>
+</div>
+
 <div class="row g-3 mb-4">
     <?php
     $cards = [
@@ -109,7 +123,7 @@ document.addEventListener('DOMContentLoaded', () => {
             labels: rows.map(r => r.display_name),
             datasets: [{
                 data: rows.map(r => parseInt(r.total, 10)),
-                backgroundColor: ['#dc2626', '#2563eb', '#7c3aed', '#0891b2', '#16a34a', '#334155'],
+                backgroundColor: ['#8B5CF6', '#A78BFA', '#D8B4FE', '#34D399', '#FBBF24', '#64748B'],
                 borderWidth: 0
             }]
         },

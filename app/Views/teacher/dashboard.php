@@ -1,3 +1,17 @@
+<?php $_dashUser = $currentUser ?? current_user(); ?>
+<div class="ds-welcome-banner">
+    <div>
+        <span class="ds-welcome-kicker"><i class="bi bi-person-workspace"></i> <?= esc($_dashUser['role_display'] ?? 'Coordinator') ?> Studio</span>
+        <h2 class="ds-welcome-title">Welcome back, <?= esc($_dashUser['name'] ?? 'Coordinator') ?></h2>
+        <p class="ds-welcome-sub">Orchestrate events, verify KYC registrations, assign blind rubrics &amp; 3D labs, and publish results.</p>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <a href="<?= base_url('teacher/events/create') ?>" class="btn btn-primary btn-sm px-3"><i class="bi bi-plus-lg me-1"></i> Create Event</a>
+        <a href="<?= base_url('teacher/participants') ?>" class="btn btn-outline-primary btn-sm px-3"><i class="bi bi-person-check me-1"></i> Registrations &amp; KYC</a>
+        <a href="<?= base_url('laboratories') ?>" class="btn btn-outline-primary btn-sm px-3"><i class="bi bi-pc-display me-1"></i> 3D Labs</a>
+    </div>
+</div>
+
 <div class="row g-3 mb-4">
     <?php
     $cards = [

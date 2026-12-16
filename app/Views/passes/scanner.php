@@ -1,3 +1,16 @@
+<?php $_dashUser = $currentUser ?? current_user(); ?>
+<div class="ds-welcome-banner">
+    <div>
+        <span class="ds-welcome-kicker"><i class="bi bi-qr-code-scan"></i> <?= esc($_dashUser['role_display'] ?? 'Core Member') ?> Operations</span>
+        <h2 class="ds-welcome-title">Event Pass &amp; Gate Verification</h2>
+        <p class="ds-welcome-sub">Scan participant QR passes via camera or pass ID, track real-time attendance, and verify laboratory allocations.</p>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <a href="<?= base_url('passes/checkins') ?>" class="btn btn-primary btn-sm px-3"><i class="bi bi-list-check me-1"></i> Check-In Log</a>
+        <a href="<?= base_url('laboratories') ?>" class="btn btn-outline-primary btn-sm px-3"><i class="bi bi-pc-display me-1"></i> 3D Lab Allocation</a>
+    </div>
+</div>
+
 <div class="row g-4">
     <div class="col-lg-6">
         <div class="ds-card p-4">

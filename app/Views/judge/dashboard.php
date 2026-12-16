@@ -1,3 +1,15 @@
+<?php $_dashUser = $currentUser ?? current_user(); ?>
+<div class="ds-welcome-banner">
+    <div>
+        <span class="ds-welcome-kicker"><i class="bi bi-shield-lock-fill"></i> <?= esc($_dashUser['role_display'] ?? 'Judge') ?> Workspace</span>
+        <h2 class="ds-welcome-title">Welcome back, <?= esc($_dashUser['name'] ?? 'Judge') ?></h2>
+        <p class="ds-welcome-sub">Review your assigned anonymous hackathon projects, scoring rubrics, and locked evaluations.</p>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <a href="<?= base_url('judge/evaluations') ?>" class="btn btn-primary btn-sm px-3"><i class="bi bi-clipboard2-check me-1"></i> Evaluation Queue</a>
+    </div>
+</div>
+
 <div class="alert alert-info border-0 shadow-sm mb-4">
     <i class="bi bi-shield-lock-fill me-2"></i>
     <strong>Anonymous Evaluation Mode Active:</strong> Participant names, team names, colleges, and contact details are strictly hidden from judge dashboards and API responses to ensure zero evaluation bias.

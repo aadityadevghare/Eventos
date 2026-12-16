@@ -1,0 +1,592 @@
+/* ============================================================================
+   Drishya EventOS — Complete Black, Charcoal, Purple & Lavender Dashboard System
+   ONE PRODUCT · ONE DESIGN SYSTEM · ALL DASHBOARDS
+   ============================================================================ */
+
+body.ds-app-editorial {
+    --ed-bg-main: #080808;
+    --ed-bg-sidebar: #101010;
+    --ed-bg-content: #0D0D0F;
+    --ed-card: #171719;
+    --ed-card-elevated: #1D1D22;
+    --ed-purple: #8B5CF6;
+    --ed-purple-2: #A78BFA;
+    --ed-lavender: #D8B4FE;
+    --ed-text: #FFFFFF;
+    --ed-muted: #A1A1AA;
+    --ed-border: #2A2A2E;
+    --ed-border-purple: rgba(139, 92, 246, 0.38);
+    --ed-success: #34D399;
+    --ed-warning: #FBBF24;
+    --ed-danger: #F87171;
+
+    --ds-navy: #080808;
+    --ds-navy-2: #101010;
+    --ds-primary: #8B5CF6;
+    --ds-primary-dark: #7C3AED;
+    --ds-accent: #D8B4FE;
+    --ds-bg: #0D0D0F;
+    --ds-surface: #171719;
+    --ds-border: #2A2A2E;
+    --ds-text: #FFFFFF;
+    --ds-muted: #A1A1AA;
+    --ds-radius: 16px;
+
+    --bs-body-bg: #0D0D0F;
+    --bs-body-color: #FFFFFF;
+    --bs-border-color: #2A2A2E;
+    --bs-secondary-color: #A1A1AA;
+    --bs-tertiary-bg: #1D1D22;
+    --bs-primary: #8B5CF6;
+    --bs-primary-rgb: 139, 92, 246;
+    --bs-link-color: #A78BFA;
+    --bs-link-hover-color: #D8B4FE;
+
+    background-color: var(--ed-bg-main) !important;
+    color: var(--ed-text) !important;
+    font-family: 'Inter', 'Manrope', system-ui, -apple-system, sans-serif;
+    color-scheme: dark;
+    -webkit-font-smoothing: antialiased;
+}
+
+/* Editorial Typography Hierarchy */
+body.ds-app-editorial .ds-topbar h1,
+body.ds-app-editorial h2,
+body.ds-app-editorial h3,
+body.ds-app-editorial h4,
+body.ds-app-editorial h5,
+body.ds-app-editorial .ed-display-font {
+    font-family: 'Playfair Display', Georgia, 'Times New Roman', serif;
+    letter-spacing: -0.015em;
+    color: #FFFFFF;
+}
+
+body.ds-app-editorial .ds-main {
+    background-color: var(--ed-bg-content);
+    min-height: 100vh;
+}
+
+body.ds-app-editorial .ds-content {
+    padding: 1.5rem 1.75rem 2rem;
+}
+
+/* Sidebar (#101010) */
+body.ds-app-editorial .ds-sidebar {
+    background: var(--ed-bg-sidebar) !important;
+    border-right: 1px solid var(--ed-border) !important;
+    color: var(--ed-muted);
+}
+
+body.ds-app-editorial .ds-brand {
+    border-bottom: 1px solid var(--ed-border) !important;
+    color: #FFFFFF;
+}
+
+body.ds-app-editorial .ds-brand .fw-bold {
+    font-family: 'Playfair Display', Georgia, serif;
+    font-size: 1.06rem;
+}
+
+body.ds-app-editorial .ds-brand-mark {
+    background: linear-gradient(135deg, #8B5CF6 0%, #6D28D9 100%) !important;
+    box-shadow: 0 4px 16px rgba(139, 92, 246, 0.38) !important;
+}
+
+body.ds-app-editorial .ds-nav-section {
+    color: #71717A !important;
+    font-size: 0.66rem;
+    letter-spacing: 0.14em;
+    padding-top: 0.9rem;
+}
+
+body.ds-app-editorial .ds-nav-link {
+    color: var(--ed-muted) !important;
+    border-radius: 10px;
+    padding: 0.56rem 0.85rem;
+    border: 1px solid transparent;
+    transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+}
+
+body.ds-app-editorial .ds-nav-link:hover {
+    background: #171719 !important;
+    color: #FFFFFF !important;
+    border-color: var(--ed-border);
+}
+
+body.ds-app-editorial .ds-nav-link.active {
+    background: linear-gradient(90deg, rgba(139, 92, 246, 0.24), rgba(167, 139, 250, 0.08)) !important;
+    border-color: var(--ed-border-purple) !important;
+    color: #FFFFFF !important;
+    box-shadow: 0 4px 18px rgba(139, 92, 246, 0.16) !important;
+}
+
+body.ds-app-editorial .ds-nav-link.active i {
+    color: var(--ed-lavender);
+    opacity: 1;
+}
+
+/* Consistent Topbar + Breadcrumbs */
+body.ds-app-editorial .ds-topbar {
+    background: rgba(16, 16, 16, 0.9) !important;
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--ed-border) !important;
+    color: #FFFFFF;
+    height: auto;
+    min-height: 68px;
+    padding-top: 0.65rem;
+    padding-bottom: 0.65rem;
+}
+
+body.ds-app-editorial .ds-breadcrumb {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--ed-muted);
+    margin-bottom: 0.12rem;
+}
+
+body.ds-app-editorial .ds-breadcrumb .crumb-active {
+    color: var(--ed-lavender);
+    font-weight: 600;
+}
+
+body.ds-app-editorial .ds-main > footer,
+body.ds-app-editorial footer.bg-white {
+    background-color: var(--ed-bg-sidebar) !important;
+    border-top: 1px solid var(--ed-border) !important;
+    color: var(--ed-muted) !important;
+}
+
+body.ds-app-editorial .ds-main > footer strong {
+    color: #FFFFFF;
+}
+
+/* SaaS Welcome Overview Banner */
+body.ds-app-editorial .ds-welcome-banner {
+    background:
+        radial-gradient(circle at 92% 18%, rgba(139, 92, 246, 0.2) 0%, rgba(139, 92, 246, 0.04) 42%, transparent 70%),
+        linear-gradient(135deg, #171719 0%, #141418 100%);
+    border: 1px solid var(--ed-border);
+    border-radius: 18px;
+    padding: 1.4rem 1.6rem;
+    margin-bottom: 1.4rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.4);
+}
+
+body.ds-app-editorial .ds-welcome-kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--ed-lavender);
+    background: rgba(139, 92, 246, 0.14);
+    border: 1px solid rgba(167, 139, 250, 0.32);
+    border-radius: 999px;
+    padding: 0.25rem 0.72rem;
+    margin-bottom: 0.55rem;
+}
+
+body.ds-app-editorial .ds-welcome-title {
+    font-family: 'Playfair Display', Georgia, serif;
+    font-size: clamp(1.35rem, 2.2vw, 1.75rem);
+    font-weight: 600;
+    color: #FFFFFF;
+    margin-bottom: 0.25rem;
+}
+
+body.ds-app-editorial .ds-welcome-sub {
+    color: var(--ed-muted);
+    font-size: 0.88rem;
+    margin-bottom: 0;
+}
+
+/* Cards (#171719) & Elevated Surfaces (#1D1D22) */
+body.ds-app-editorial .ds-card,
+body.ds-app-editorial .ds-stat-card,
+body.ds-app-editorial .card {
+    background-color: var(--ed-card) !important;
+    border: 1px solid var(--ed-border) !important;
+    border-radius: 16px;
+    color: #FFFFFF !important;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35) !important;
+}
+
+body.ds-app-editorial .ds-stat-card {
+    padding: 1.2rem 1.25rem;
+    transition: transform 0.2s ease, border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+body.ds-app-editorial .ds-stat-card:hover {
+    transform: translateY(-3px);
+    background-color: var(--ed-card-elevated) !important;
+    border-color: var(--ed-border-purple) !important;
+    box-shadow: 0 16px 34px rgba(0, 0, 0, 0.45), 0 0 22px rgba(139, 92, 246, 0.1) !important;
+}
+
+body.ds-app-editorial .card-header,
+body.ds-app-editorial .card-footer {
+    background-color: rgba(255, 255, 255, 0.02) !important;
+    border-color: var(--ed-border) !important;
+    color: #FFFFFF !important;
+}
+
+body.ds-app-editorial .list-group-item {
+    background-color: transparent !important;
+    border-color: var(--ed-border) !important;
+    color: #FFFFFF !important;
+}
+
+/* Override Legacy Utility Helpers Cleanly */
+body.ds-app-editorial .bg-white {
+    background-color: var(--ed-card) !important;
+    color: #FFFFFF !important;
+}
+
+body.ds-app-editorial .bg-light {
+    background-color: var(--ed-card-elevated) !important;
+    color: #FFFFFF !important;
+}
+
+body.ds-app-editorial .text-dark {
+    color: #FFFFFF !important;
+}
+
+body.ds-app-editorial .text-muted,
+body.ds-app-editorial .text-secondary {
+    color: var(--ed-muted) !important;
+}
+
+body.ds-app-editorial .border,
+body.ds-app-editorial .border-top,
+body.ds-app-editorial .border-bottom {
+    border-color: var(--ed-border) !important;
+}
+
+body.ds-app-editorial code {
+    color: var(--ed-lavender);
+    background: rgba(139, 92, 246, 0.12);
+    padding: 0.14rem 0.4rem;
+    border-radius: 6px;
+}
+
+/* Muted Semantic Colors & Purple Accents */
+body.ds-app-editorial .text-primary { color: var(--ed-purple-2) !important; }
+body.ds-app-editorial .text-info,
+body.ds-app-editorial .text-info-emphasis { color: var(--ed-lavender) !important; }
+body.ds-app-editorial .text-success { color: var(--ed-success) !important; }
+body.ds-app-editorial .text-warning,
+body.ds-app-editorial .text-warning-emphasis { color: var(--ed-warning) !important; }
+body.ds-app-editorial .text-danger { color: var(--ed-danger) !important; }
+
+body.ds-app-editorial .bg-primary { background-color: var(--ed-purple) !important; }
+body.ds-app-editorial .bg-primary-subtle { background-color: rgba(139, 92, 246, 0.16) !important; color: var(--ed-lavender) !important; }
+body.ds-app-editorial .bg-purple-soft { background-color: rgba(167, 139, 250, 0.18) !important; }
+body.ds-app-editorial .text-purple { color: var(--ed-lavender) !important; }
+body.ds-app-editorial .bg-info-subtle { background-color: rgba(167, 139, 250, 0.14) !important; color: var(--ed-lavender) !important; }
+body.ds-app-editorial .bg-success-subtle { background-color: rgba(52, 211, 153, 0.14) !important; color: var(--ed-success) !important; }
+body.ds-app-editorial .bg-warning-subtle { background-color: rgba(251, 191, 36, 0.14) !important; color: var(--ed-warning) !important; }
+body.ds-app-editorial .bg-danger-subtle { background-color: rgba(248, 113, 113, 0.14) !important; color: var(--ed-danger) !important; }
+body.ds-app-editorial .bg-dark,
+body.ds-app-editorial .bg-dark-subtle { background-color: var(--ed-card-elevated) !important; color: #FFFFFF !important; border: 1px solid var(--ed-border); }
+
+body.ds-app-editorial .progress {
+    background-color: #232329 !important;
+    border-radius: 999px;
+}
+
+body.ds-app-editorial .progress-bar {
+    background: linear-gradient(90deg, #8B5CF6 0%, #D8B4FE 100%) !important;
+    border-radius: 999px;
+}
+
+/* Buttons */
+body.ds-app-editorial .btn-primary {
+    background: linear-gradient(135deg, #8B5CF6 0%, #7C3AED 100%) !important;
+    border: 1px solid rgba(216, 180, 254, 0.28) !important;
+    color: #FFFFFF !important;
+    box-shadow: 0 6px 18px rgba(139, 92, 246, 0.26);
+    transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+}
+
+body.ds-app-editorial .btn-primary:hover,
+body.ds-app-editorial .btn-primary:focus {
+    filter: brightness(1.08);
+    transform: translateY(-1px);
+    box-shadow: 0 10px 24px rgba(139, 92, 246, 0.4);
+}
+
+body.ds-app-editorial .btn-outline-primary {
+    color: var(--ed-lavender) !important;
+    border-color: rgba(167, 139, 250, 0.42) !important;
+}
+
+body.ds-app-editorial .btn-outline-primary:hover {
+    background: rgba(139, 92, 246, 0.18) !important;
+    border-color: var(--ed-lavender) !important;
+    color: #FFFFFF !important;
+}
+
+body.ds-app-editorial .btn-light,
+body.ds-app-editorial .btn-outline-secondary {
+    background-color: var(--ed-card-elevated) !important;
+    border-color: var(--ed-border) !important;
+    color: #E4E4E7 !important;
+}
+
+body.ds-app-editorial .btn-light:hover,
+body.ds-app-editorial .btn-outline-secondary:hover {
+    background-color: #26262e !important;
+    border-color: rgba(167, 139, 250, 0.35) !important;
+    color: #FFFFFF !important;
+}
+
+body.ds-app-editorial .btn-success {
+    background-color: #059669 !important;
+    border-color: #10B981 !important;
+}
+
+body.ds-app-editorial .btn-outline-success {
+    color: var(--ed-success) !important;
+    border-color: rgba(52, 211, 153, 0.4) !important;
+}
+
+body.ds-app-editorial .btn-outline-success:hover {
+    background-color: rgba(52, 211, 153, 0.16) !important;
+    color: #FFFFFF !important;
+}
+
+body.ds-app-editorial .btn-outline-danger {
+    color: var(--ed-danger) !important;
+    border-color: rgba(248, 113, 113, 0.4) !important;
+}
+
+body.ds-app-editorial .btn-outline-danger:hover {
+    background-color: rgba(248, 113, 113, 0.16) !important;
+    color: #FFFFFF !important;
+}
+
+/* Tables */
+body.ds-app-editorial .table,
+body.ds-app-editorial .table-ds {
+    --bs-table-bg: transparent;
+    --bs-table-color: #F4F4F5;
+    --bs-table-border-color: var(--ed-border);
+    --bs-table-hover-bg: rgba(139, 92, 246, 0.08);
+    color: #F4F4F5;
+}
+
+body.ds-app-editorial .table-ds thead th,
+body.ds-app-editorial .table thead th,
+body.ds-app-editorial .table-light th {
+    background-color: #121216 !important;
+    color: var(--ed-muted) !important;
+    border-bottom: 1px solid var(--ed-border) !important;
+    font-size: 0.72rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+body.ds-app-editorial .table-ds tbody td,
+body.ds-app-editorial .table tbody td {
+    border-color: rgba(255, 255, 255, 0.06) !important;
+    background-color: transparent !important;
+}
+
+body.ds-app-editorial .table-ds tbody tr:hover td {
+    background-color: rgba(139, 92, 246, 0.06) !important;
+}
+
+/* Nav Tabs & Pills */
+body.ds-app-editorial .nav-tabs,
+body.ds-app-editorial .nav-pills {
+    border-color: var(--ed-border);
+}
+
+body.ds-app-editorial .nav-pills .nav-link,
+body.ds-app-editorial .nav-tabs .nav-link {
+    color: var(--ed-muted);
+    border-color: transparent;
+}
+
+body.ds-app-editorial .nav-pills .nav-link.active,
+body.ds-app-editorial .nav-tabs .nav-link.active {
+    background: linear-gradient(135deg, #8B5CF6 0%, #7C3AED 100%) !important;
+    color: #FFFFFF !important;
+    border-color: transparent !important;
+}
+
+/* Pagination */
+body.ds-app-editorial .pagination .page-link {
+    background-color: var(--ed-card-elevated);
+    border-color: var(--ed-border);
+    color: var(--ed-muted);
+}
+
+body.ds-app-editorial .pagination .page-item.active .page-link {
+    background-color: var(--ed-purple);
+    border-color: var(--ed-purple);
+    color: #FFFFFF;
+}
+
+/* Forms, Modals, Alerts & Dropdowns */
+body.ds-app-editorial .form-control,
+body.ds-app-editorial .form-select,
+body.ds-app-editorial .input-group-text {
+    background-color: #121215 !important;
+    border: 1px solid var(--ed-border) !important;
+    color: #FFFFFF !important;
+}
+
+body.ds-app-editorial .form-control:focus,
+body.ds-app-editorial .form-select:focus {
+    border-color: var(--ed-purple) !important;
+    box-shadow: 0 0 0 0.2rem rgba(139, 92, 246, 0.25) !important;
+}
+
+body.ds-app-editorial .form-control::placeholder {
+    color: #71717A !important;
+}
+
+body.ds-app-editorial .form-check-input {
+    background-color: #1D1D22;
+    border-color: #3F3F46;
+}
+
+body.ds-app-editorial .form-check-input:checked {
+    background-color: var(--ed-purple);
+    border-color: var(--ed-purple);
+}
+
+body.ds-app-editorial .dropdown-menu,
+body.ds-app-editorial .modal-content,
+body.ds-app-editorial .toast {
+    background-color: var(--ed-card) !important;
+    border: 1px solid var(--ed-border) !important;
+    color: #FFFFFF !important;
+}
+
+body.ds-app-editorial .modal-header,
+body.ds-app-editorial .modal-footer,
+body.ds-app-editorial .toast-header {
+    border-color: var(--ed-border) !important;
+    background-color: var(--ed-card-elevated) !important;
+    color: #FFFFFF !important;
+}
+
+body.ds-app-editorial .dropdown-item {
+    color: #E4E4E7 !important;
+}
+
+body.ds-app-editorial .dropdown-item:hover,
+body.ds-app-editorial .dropdown-item:focus {
+    background-color: rgba(139, 92, 246, 0.14) !important;
+    color: #FFFFFF !important;
+}
+
+body.ds-app-editorial .alert-info {
+    background-color: rgba(139, 92, 246, 0.12) !important;
+    border: 1px solid rgba(167, 139, 250, 0.3) !important;
+    color: #E4E4E7 !important;
+}
+
+body.ds-app-editorial .alert-success {
+    background-color: rgba(52, 211, 153, 0.12) !important;
+    border: 1px solid rgba(52, 211, 153, 0.3) !important;
+    color: #D1FAE5 !important;
+}
+
+body.ds-app-editorial .alert-warning {
+    background-color: rgba(251, 191, 36, 0.12) !important;
+    border: 1px solid rgba(251, 191, 36, 0.3) !important;
+    color: #FEF3C7 !important;
+}
+
+body.ds-app-editorial .alert-danger {
+    background-color: rgba(248, 113, 113, 0.12) !important;
+    border: 1px solid rgba(248, 113, 113, 0.3) !important;
+    color: #FEE2E2 !important;
+}
+
+body.ds-app-editorial .btn-close {
+    filter: invert(1) grayscale(100%) brightness(200%);
+}
+
+/* Chatbot Widget Dark Mode Harmonization inside Dashboards */
+body.ds-app-editorial .ds-chatbot-fab {
+    background: linear-gradient(135deg, #8B5CF6 0%, #6D28D9 100%) !important;
+    box-shadow: 0 10px 28px rgba(139, 92, 246, 0.45) !important;
+}
+
+body.ds-app-editorial .ds-chatbot-panel {
+    background: var(--ed-card) !important;
+    border: 1px solid var(--ed-border) !important;
+    color: #FFFFFF;
+}
+
+body.ds-app-editorial .ds-chat-messages,
+body.ds-app-editorial .ds-chat-history,
+body.ds-app-editorial .ds-chat-report-drawer {
+    background: var(--ed-bg-content) !important;
+}
+
+body.ds-app-editorial .ds-chat-bubble.bot,
+body.ds-app-editorial .ds-chat-thread-item,
+body.ds-app-editorial .ds-chat-report-card {
+    background: var(--ed-card-elevated) !important;
+    border-color: var(--ed-border) !important;
+    color: #F4F4F5 !important;
+}
+
+body.ds-app-editorial .ds-chat-bubble.user {
+    background: linear-gradient(135deg, #8B5CF6 0%, #7C3AED 100%) !important;
+}
+
+body.ds-app-editorial .ds-chat-table th {
+    background: #121216 !important;
+    color: var(--ed-muted) !important;
+}
+
+body.ds-app-editorial .ds-chat-table td,
+body.ds-app-editorial .ds-chat-table th {
+    border-color: var(--ed-border) !important;
+    color: #F4F4F5 !important;
+}
+
+/* AI Insights Studio & Generated Report Dark Surfaces */
+body.ds-app-editorial .ds-ai-report .rpt-card {
+    background-color: var(--ed-card-elevated) !important;
+    border-color: var(--ed-border) !important;
+}
+
+body.ds-app-editorial .ds-ai-report .rpt-table th {
+    background-color: #121216 !important;
+    color: var(--ed-muted) !important;
+}
+
+body.ds-app-editorial .ds-ai-report .rpt-table th,
+body.ds-app-editorial .ds-ai-report .rpt-table td {
+    border-color: var(--ed-border) !important;
+    color: #F4F4F5 !important;
+}
+
+@media (max-width: 991.98px) {
+    body.ds-app-editorial .ds-content {
+        padding: 1rem;
+    }
+    body.ds-app-editorial .ds-welcome-banner {
+        padding: 1.15rem;
+    }
+}

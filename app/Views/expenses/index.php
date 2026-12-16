@@ -181,7 +181,7 @@ document.addEventListener('DOMContentLoaded', () => {
         type: 'pie',
         data: {
             labels: rows.map(r => r.category_name),
-            datasets: [{ data: rows.map(r => parseFloat(r.total_amount)), backgroundColor: ['#2563eb', '#be185d', '#16a34a', '#d97706', '#7c3aed', '#0891b2'] }]
+            datasets: [{ data: rows.map(r => parseFloat(r.total_amount)), backgroundColor: ['#8B5CF6', '#A78BFA', '#D8B4FE', '#34D399', '#FBBF24', '#71717A'], borderWidth: 0 }]
         },
         options: { plugins: { legend: { position: 'bottom' } } }
     });

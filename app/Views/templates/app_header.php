@@ -5,7 +5,7 @@ $uriPath  = trim(service('uri')->getPath(), '/');
 $isActive = static fn (string $prefix): string => str_starts_with($uriPath, trim($prefix, '/')) ? 'active' : '';
 ?>
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-bs-theme="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -13,13 +13,15 @@ $isActive = static fn (string $prefix): string => str_starts_with($uriPath, trim
     <meta name="base-url" content="<?= base_url() ?>">
     <title><?= esc($pageTitle ?? 'Dashboard') ?> — Drishya EventOS</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Manrope:wght@500;600;700&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
     <link href="<?= base_url('assets/css/app.css') ?>" rel="stylesheet">
+    <link href="<?= base_url('assets/css/dashboard-editorial.css?v=2') ?>" rel="stylesheet">
     <?= $extraHead ?? '' ?>
 </head>
-<body>
+<body class="ds-app-editorial">
 <div id="dsSidebarBackdrop" class="ds-sidebar-backdrop"></div>
 
 <div class="ds-wrapper">

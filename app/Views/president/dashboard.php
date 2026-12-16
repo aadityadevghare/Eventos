@@ -1,3 +1,17 @@
+<?php $_dashUser = $currentUser ?? current_user(); ?>
+<div class="ds-welcome-banner">
+    <div>
+        <span class="ds-welcome-kicker"><i class="bi bi-building"></i> <?= esc($_dashUser['role_display'] ?? 'College President') ?> Overview</span>
+        <h2 class="ds-welcome-title">Welcome back, <?= esc($_dashUser['name'] ?? 'President') ?></h2>
+        <p class="ds-welcome-sub">Track institution-wide event portfolios, judge evaluation completion, budgets, and activity history.</p>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <a href="<?= base_url('teacher/events') ?>" class="btn btn-primary btn-sm px-3"><i class="bi bi-calendar-event me-1"></i> College Events</a>
+        <a href="<?= base_url('expenses') ?>" class="btn btn-outline-primary btn-sm px-3"><i class="bi bi-receipt me-1"></i> Expenses</a>
+        <a href="<?= base_url('reports') ?>" class="btn btn-outline-primary btn-sm px-3"><i class="bi bi-graph-up-arrow me-1"></i> Reports</a>
+    </div>
+</div>
+
 <div class="row g-3 mb-4">
     <div class="col-6 col-md-3">
         <div class="ds-stat-card">
