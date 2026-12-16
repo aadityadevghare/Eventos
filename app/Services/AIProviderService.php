@@ -105,7 +105,17 @@ class AIProviderService
         }
 
         if ($active === 'gemini') {
-            return $this->callGemini($systemPrompt, $messages, $options);
+            $res = $this->callGemini($systemPrompt, $messages, $options);
+            if (
+                empty($res['ok'])
+                && $this->provider === 'auto'
+                && $this->openaiKey !== ''
+                && in_array($res['error_code'] ?? '', ['provider_unavailable', 'rate_limited', 'network_error'], true)
+            ) {
+                return $this->callOpenAI($systemPrompt, $messages, $options);
+            }
+
+            return $res;
         }
 
         return $this->callOpenAI($systemPrompt, $messages, $options);
@@ -197,9 +207,14 @@ class AIProviderService
             'generationConfig' => $genConfig,
         ];
 
-        $modelsToTry = $this->geminiModelPinned
-            ? array_values(array_unique([$this->geminiModel, 'gemini-3.5-flash-lite']))
-            : array_values(array_unique([$this->geminiModel, 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-2.5-flash']));
+        $modelsToTry = array_values(array_unique([
+            $this->geminiModel,
+            'gemini-3.1-flash-lite',
+            'gemini-flash-lite-latest',
+            'gemini-3.5-flash-lite',
+            'gemini-3.1-flash-lite-preview',
+            'gemini-3.8-flash',
+        ]));
 
         $lastRes = null;
         $usedModel = $this->geminiModel;
@@ -217,8 +232,10 @@ class AIProviderService
                 break;
             }
 
-            // Retry with fallback model only if the model name itself returned HTTP 404
-            if (($res['http_status'] ?? 0) !== 404) {
+            // Retry with the next healthy Gemini model if this model is missing, rate-limited, timed out, or unavailable
+            $status = (int) ($res['http_status'] ?? 0);
+            $errCode = (string) ($res['error_code'] ?? '');
+            if ($errCode !== 'network_error' && ! in_array($status, [404, 429, 500, 502, 503, 504], true)) {
                 return $res;
             }
         }
@@ -375,8 +392,8 @@ class AIProviderService
             CURLOPT_POSTFIELDS     => $encoded,
             CURLOPT_HTTPHEADER     => $headers,
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => $this->timeoutSeconds,
-            CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_TIMEOUT        => min(12, $this->timeoutSeconds),
+            CURLOPT_CONNECTTIMEOUT => 5,
             CURLOPT_SSL_VERIFYPEER => true,
         ]);
 

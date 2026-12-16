@@ -20,12 +20,21 @@ class ChatbotController extends BaseController
             return $this->jsonErr('Empty message');
         }
 
-        $assistant = new ChatbotAssistantService();
-        $result    = $assistant->handleMessage(
-            $msg,
-            $threadUid !== '' ? $threadUid : null,
-            session_id() ?: 'guest'
-        );
+        try {
+            $assistant = new ChatbotAssistantService();
+            $result    = $assistant->handleMessage(
+                $msg,
+                $threadUid !== '' ? $threadUid : null,
+                session_id() ?: 'guest'
+            );
+        } catch (\Throwable $e) {
+            log_message('error', 'ChatbotController::ask failure: {msg}', ['msg' => $e->getMessage()]);
+            return $this->jsonErr(
+                'Database or server connection error while running the AI assistant. Please ensure MySQL is running and try again.',
+                503,
+                ['error_code' => 'server_error']
+            );
+        }
 
         if (empty($result['ok'])) {
             $code   = (string) ($result['error_code'] ?? 'error');
