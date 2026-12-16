@@ -23,6 +23,7 @@ class AIProviderService
     private ?array $dotEnvCache = null;
     /** @var array<string, string>|null */
     private ?array $dbSettingsCache = null;
+    private ?string $lastWorkingGeminiModel = null;
 
     public function __construct(array $config = [], ?callable $httpTransport = null)
     {
@@ -198,23 +199,17 @@ class AIProviderService
         if (! empty($options['json'])) {
             $genConfig['responseMimeType'] = 'application/json';
         }
+        $genConfigMinimal = $genConfig;
+        $genConfigMinimal['thinkingConfig'] = ['thinkingLevel' => 'MINIMAL'];
 
-        $payload = [
-            'systemInstruction' => [
-                'parts' => [['text' => $systemPrompt]],
-            ],
-            'contents'         => $contents,
-            'generationConfig' => $genConfig,
-        ];
-
-        $modelsToTry = array_values(array_unique([
+        $modelsToTry = array_values(array_unique(array_filter([
+            $this->lastWorkingGeminiModel,
             $this->geminiModel,
             'gemini-3.1-flash-lite',
-            'gemini-flash-lite-latest',
             'gemini-3.5-flash-lite',
             'gemini-3.1-flash-lite-preview',
-            'gemini-3.8-flash',
-        ]));
+            'gemini-flash-lite-latest',
+        ], static fn (?string $m): bool => is_string($m) && $m !== '')));
 
         $lastRes = null;
         $usedModel = $this->geminiModel;
@@ -225,10 +220,24 @@ class AIProviderService
                 . rawurlencode($modelName)
                 . ':generateContent?key=' . urlencode($this->geminiKey);
 
+            $useMinimalThinking = str_contains($modelName, 'gemini-3') || str_contains($modelName, 'flash-lite');
+            $payload = [
+                'systemInstruction' => [
+                    'parts' => [['text' => $systemPrompt]],
+                ],
+                'contents'         => $contents,
+                'generationConfig' => $useMinimalThinking ? $genConfigMinimal : $genConfig,
+            ];
+
             $res = $this->httpPostJson($url, $payload, []);
+            if (empty($res['ok']) && $useMinimalThinking && (int) ($res['http_status'] ?? 0) === 400) {
+                $payload['generationConfig'] = $genConfig;
+                $res = $this->httpPostJson($url, $payload, []);
+            }
             $lastRes = $res;
 
             if ($res['ok']) {
+                $this->lastWorkingGeminiModel = $modelName;
                 break;
             }
 
@@ -392,8 +401,8 @@ class AIProviderService
             CURLOPT_POSTFIELDS     => $encoded,
             CURLOPT_HTTPHEADER     => $headers,
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => min(12, $this->timeoutSeconds),
-            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_TIMEOUT        => min(8, $this->timeoutSeconds),
+            CURLOPT_CONNECTTIMEOUT => 4,
             CURLOPT_SSL_VERIFYPEER => true,
         ]);
 
