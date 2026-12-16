@@ -25,7 +25,8 @@ foreach ($permissions as $p) {
                 <?php foreach ($settings as $s): ?>
                     <?php
                     $key      = (string) $s['setting_key'];
-                    $isSecret = str_contains($key, 'pass') || str_contains($key, 'secret');
+                    $isSecret = str_contains($key, 'pass') || str_contains($key, 'secret') || str_contains($key, 'api_key') || str_contains($key, 'token') || str_contains($key, 'sid');
+                    $hasValue = trim((string) ($s['setting_value'] ?? '')) !== '';
                     ?>
                     <div class="mb-3 pb-2 border-bottom border-light">
                         <label class="form-label small fw-semibold mb-0"><?= esc(ucwords(str_replace('_', ' ', $key))) ?></label>
@@ -35,8 +36,15 @@ foreach ($permissions as $p) {
                                 <option value="1" <?= $s['setting_value'] === '1' ? 'selected' : '' ?>>Enabled (1)</option>
                                 <option value="0" <?= $s['setting_value'] === '0' ? 'selected' : '' ?>>Disabled (0)</option>
                             </select>
+                        <?php elseif ($isSecret): ?>
+                            <input type="password"
+                                   name="settings[<?= esc($key) ?>]"
+                                   class="form-control form-control-sm"
+                                   value=""
+                                   placeholder="<?= $hasValue ? 'Configured (leave blank to keep existing)' : 'Enter secret value...' ?>"
+                                   autocomplete="new-password">
                         <?php else: ?>
-                            <input type="<?= $isSecret ? 'password' : 'text' ?>"
+                            <input type="text"
                                    name="settings[<?= esc($key) ?>]"
                                    class="form-control form-control-sm"
                                    value="<?= esc($s['setting_value']) ?>"

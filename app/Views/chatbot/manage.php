@@ -53,7 +53,7 @@ $studioPrompts = [
                         <?= $configured ? esc($provider) . ' Active' : 'Not Configured' ?>
                     </div>
                     <div class="small text-muted text-truncate" style="max-width:190px;">
-                        <?= $configured && $modelName !== '' ? esc($modelName) : 'Add API key in server .env' ?>
+                        <?= $configured && $modelName !== '' ? esc($modelName) : 'Add key in Platform Settings or .env' ?>
                     </div>
                 </div>
                 <span class="badge <?= $configured ? 'bg-success-subtle text-success' : 'bg-danger-subtle text-danger' ?>">

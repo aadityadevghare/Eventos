@@ -21,6 +21,8 @@ class AIProviderService
     private $httpTransport;
     /** @var array<string, string>|null */
     private ?array $dotEnvCache = null;
+    /** @var array<string, string>|null */
+    private ?array $dbSettingsCache = null;
 
     public function __construct(array $config = [], ?callable $httpTransport = null)
     {
@@ -98,7 +100,7 @@ class AIProviderService
             return [
                 'ok'         => false,
                 'error_code' => 'missing_key',
-                'error'      => 'AI Assistant is not configured yet. Please add a valid Gemini (`app.geminiApiKey` or `GEMINI_API_KEY`) or OpenAI (`app.openaiApiKey` or `OPENAI_API_KEY`) API key in the server `.env` file and try again.',
+                'error'      => 'AI Assistant is not configured yet. Please add a valid Gemini (`app.geminiApiKey`) or OpenAI (`app.openaiApiKey`) API key in Super Admin -> Platform Settings or in the server `.env` file, then try again.',
             ];
         }
 
@@ -490,7 +492,59 @@ class AIProviderService
             }
         }
 
+        // Database system_settings fallback (configured via Super Admin -> Platform Settings)
+        $dbMap    = $this->loadDbSettingsFallback();
+        $keyToCol = [
+            'app.aiProvider'   => 'ai_provider',
+            'app_aiProvider'   => 'ai_provider',
+            'AI_PROVIDER'      => 'ai_provider',
+            'app.geminiApiKey' => 'gemini_api_key',
+            'app_geminiApiKey' => 'gemini_api_key',
+            'GEMINI_API_KEY'   => 'gemini_api_key',
+            'GOOGLE_API_KEY'   => 'gemini_api_key',
+            'app.geminiModel'  => 'gemini_model',
+            'app_geminiModel'  => 'gemini_model',
+            'GEMINI_MODEL'     => 'gemini_model',
+            'app.openaiApiKey' => 'openai_api_key',
+            'app_openaiApiKey' => 'openai_api_key',
+            'OPENAI_API_KEY'   => 'openai_api_key',
+        ];
+        foreach ($keys as $key) {
+            $dbKey = $keyToCol[$key] ?? null;
+            if ($dbKey !== null && isset($dbMap[$dbKey]) && trim($dbMap[$dbKey]) !== '') {
+                return trim($dbMap[$dbKey]);
+            }
+        }
+
         return $default;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function loadDbSettingsFallback(): array
+    {
+        if ($this->dbSettingsCache !== null) {
+            return $this->dbSettingsCache;
+        }
+
+        $this->dbSettingsCache = [];
+        try {
+            $db = \Config\Database::connect();
+            if (! $db->tableExists('system_settings')) {
+                return $this->dbSettingsCache;
+            }
+            $rows = $db->table('system_settings')
+                ->whereIn('setting_key', ['ai_provider', 'gemini_api_key', 'gemini_model', 'openai_api_key'])
+                ->get()
+                ->getResultArray();
+            foreach ($rows as $row) {
+                $this->dbSettingsCache[(string) $row['setting_key']] = (string) ($row['setting_value'] ?? '');
+            }
+        } catch (\Throwable $e) {
+        }
+
+        return $this->dbSettingsCache;
     }
 
     /**

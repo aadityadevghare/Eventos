@@ -257,7 +257,13 @@ class SettingsController extends BaseController
     {
         $posted = $this->request->getPost('settings') ?? [];
         foreach ($posted as $key => $val) {
-            $this->settingModel->updateSetting((string) $key, trim((string) $val), $this->currentUserId());
+            $k        = (string) $key;
+            $v        = trim((string) $val);
+            $isSecret = str_contains($k, 'pass') || str_contains($k, 'secret') || str_contains($k, 'api_key') || str_contains($k, 'token') || str_contains($k, 'sid');
+            if ($isSecret && $v === '') {
+                continue;
+            }
+            $this->settingModel->updateSetting($k, $v, $this->currentUserId());
         }
         $this->audit->log('settings.update', 'settings', 'Updated platform configuration settings');
         return redirect()->to(base_url('admin/settings'))->with('success', 'Platform settings saved.');
