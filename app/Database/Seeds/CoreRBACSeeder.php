@@ -229,7 +229,7 @@ class CoreRBACSeeder extends Seeder
 
         // Default system settings
         $settings = [
-            ['setting_key' => 'platform_name',               'setting_value' => 'Drishya EventOS',    'setting_type' => 'string', 'description' => 'Platform display title'],
+            ['setting_key' => 'platform_name',               'setting_value' => 'OUTPLAY',            'setting_type' => 'string', 'description' => 'Platform display title'],
             ['setting_key' => 'inactivity_timeout_minutes',  'setting_value' => '30',                 'setting_type' => 'int',    'description' => 'Auto-logout inactivity timeout in minutes'],
             ['setting_key' => 'max_login_attempts',          'setting_value' => '5',                  'setting_type' => 'int',    'description' => 'Failed login attempts before temporary rate limit'],
             ['setting_key' => 'smtp_enabled',                'setting_value' => '0',                  'setting_type' => 'bool',   'description' => 'Enable optional SMTP email dispatch'],
@@ -239,6 +239,12 @@ class CoreRBACSeeder extends Seeder
             ['setting_key' => 'smtp_pass',                   'setting_value' => '',                   'setting_type' => 'string', 'description' => '16-char Google App Password (myaccount.google.com/apppasswords)'],
             ['setting_key' => 'allow_student_self_register', 'setting_value' => '1',                  'setting_type' => 'bool',   'description' => 'Allow participants to self-register accounts'],
             ['setting_key' => 'organization_tagline',        'setting_value' => 'Transforming Business Digitally', 'setting_type' => 'string', 'description' => 'Organization tagline for certificates and reports'],
+            ['setting_key' => 'ai_provider',                 'setting_value' => 'auto',               'setting_type' => 'string', 'description' => 'Active AI provider: auto | ollama | gemini | openai'],
+            ['setting_key' => 'ollama_base_url',             'setting_value' => 'http://127.0.0.1:11434', 'setting_type' => 'string', 'description' => 'Local Ollama server URL (default http://127.0.0.1:11434)'],
+            ['setting_key' => 'ollama_model',                'setting_value' => 'gemma3:4b',          'setting_type' => 'string', 'description' => 'Local Ollama model name (e.g. gemma3:4b, llama3.2, qwen2.5)'],
+            ['setting_key' => 'gemini_api_key',              'setting_value' => '',                   'setting_type' => 'string', 'description' => 'Server-side Google Gemini API key (leave blank if configured in .env)'],
+            ['setting_key' => 'gemini_model',                'setting_value' => 'gemini-3.5-flash-lite', 'setting_type' => 'string', 'description' => 'Gemini model name (e.g. gemini-3.5-flash-lite)'],
+            ['setting_key' => 'openai_api_key',              'setting_value' => '',                   'setting_type' => 'string', 'description' => 'Server-side OpenAI API key (optional fallback)'],
         ];
 
         foreach ($settings as $s) {

@@ -24,6 +24,7 @@ class ChatbotAssistantService
     private ReportGenerationService $reports;
     private ChatConversationModel $threads;
     private ChatMessageModel $messages;
+    private EventDesignService $designs;
 
     public function __construct(
         ?AIProviderService $ai = null,
@@ -33,7 +34,8 @@ class ChatbotAssistantService
         ?ReportGenerationService $reports = null,
         ?ChatConversationModel $threads = null,
         ?ChatMessageModel $messages = null,
-        ?BaseConnection $db = null
+        ?BaseConnection $db = null,
+        ?EventDesignService $designs = null
     ) {
         $conn              = $db ?? Database::connect();
         $this->ai          = $ai ?? new AIProviderService();
@@ -43,9 +45,10 @@ class ChatbotAssistantService
         $this->reports     = $reports ?? new ReportGenerationService($conn, $this->permissions);
         $this->threads     = $threads ?? new ChatConversationModel($conn);
         $this->messages    = $messages ?? new ChatMessageModel($conn);
+        $this->designs     = $designs ?? new EventDesignService();
     }
 
-    public function handleMessage(string $userMessage, ?string $threadUid, string $sessionToken, ?array $actorOverride = null): array
+    public function handleMessage(string $userMessage, ?string $threadUid, string $sessionToken, ?array $actorOverride = null, string $langHint = ''): array
     {
         $actor = $actorOverride ?? $this->permissions->resolveActorFromSession();
         $msg   = trim($userMessage);
@@ -63,12 +66,13 @@ class ChatbotAssistantService
             return [
                 'ok'         => false,
                 'error_code' => 'missing_key',
-                'error'      => 'AI Assistant is not configured yet. Please add a valid Gemini (`app.geminiApiKey`) or OpenAI (`app.openaiApiKey`) API key in the server `.env` file and try again.',
+                'error'      => 'AI Assistant is not configured yet. Please configure Gemini, OpenAI, or local Ollama in Super Admin -> Platform Settings or `.env` and try again.',
             ];
         }
 
-        $userId = ($actor['user_id'] ?? 0) > 0 ? (int) $actor['user_id'] : null;
-        $role   = (string) ($actor['role'] ?? 'guest');
+        $userId     = ($actor['user_id'] ?? 0) > 0 ? (int) $actor['user_id'] : null;
+        $role       = (string) ($actor['role'] ?? 'guest');
+        $targetLang = $this->resolveTargetLanguage($msg, $langHint);
 
         // Resolve or create conversation thread
         $thread = null;
@@ -81,10 +85,17 @@ class ChatbotAssistantService
 
         $recentTurns  = $this->messages->getRecentContextTurns((int) $thread['id'], 8);
         $historyMsgs  = $this->context->formatHistoryMessages($recentTurns);
+
+        // Fast, clean conversational path for pure greetings/pleasantries so stale thread history
+        // or complex planner instructions never trigger false permission refusals.
+        if ($this->isSimpleGreeting($msg)) {
+            return $this->handleGreetingTurn($msg, $actor, $thread, $targetLang, $userId, $sessionToken, $role);
+        }
+
         $schemaPrompt = $this->context->buildSchemaContext($actor);
 
         // Stage 1: Intent planning, general reply, or SQL/report planning
-        $plannerSystem = $this->buildPlannerSystemPrompt($actor, $schemaPrompt);
+        $plannerSystem = $this->buildPlannerSystemPrompt($actor, $schemaPrompt, $targetLang['rule']);
         $plannerMsgs   = array_merge($historyMsgs, [['role' => 'user', 'content' => $msg]]);
 
         $planRes = $this->ai->chatCompletion($plannerSystem, $plannerMsgs, [
@@ -118,7 +129,25 @@ class ChatbotAssistantService
         $reportTitle  = null;
         $reportHtml   = null;
         $imageUrl     = null;
-        $meta         = ['mode' => $mode, 'provider' => $planRes['provider'] ?? '', 'model' => $planRes['model'] ?? ''];
+        $images       = [];
+        $meta         = [
+            'mode'     => $mode,
+            'provider' => $planRes['provider'] ?? '',
+            'model'    => $planRes['model'] ?? '',
+            'lang'     => $targetLang['code'],
+        ];
+
+        // Promote image-visibility follow-ups ("where is the image", "cant see") when a prior visual turn exists;
+        // conversely, demote accidental image mode from smaller local models when no visual keyword or context exists.
+        $followUpVisualPrompt = $this->detectImageFollowUpPrompt($msg, $recentTurns);
+        $hasVisualKeyword     = (bool) preg_match('/\b(image|img|photo|picture|poster|banner|logo|emblem|badge|flyer|art|illustration|draw|sketch|design|visual|icon|चित्र|फोटो|इमेज|तस्वीर)\b/iu', $msg);
+        if ($mode === 'general' && $followUpVisualPrompt !== null && $this->permissions->canGenerateImages($actor)) {
+            $mode         = 'image';
+            $meta['mode'] = 'image';
+        } elseif ($mode === 'image' && $followUpVisualPrompt === null && ! $hasVisualKeyword) {
+            $mode         = 'general';
+            $meta['mode'] = 'general';
+        }
 
         if ($mode === 'unauthorized') {
             $replyText    = trim((string) ($plan['unauthorized_reason'] ?? '')) ?: 'Sorry, you are not authorized to access that information with your current role permissions.';
@@ -128,19 +157,79 @@ class ChatbotAssistantService
                 $replyText    = 'Access restricted: Only logged-in College President, Teacher / Coordinator, or Super Admin accounts have access to event image & logo generation.';
                 $responseType = 'error';
             } else {
-                $imgPrompt = trim((string) ($plan['image_prompt'] ?? '')) ?: $msg;
-                $imgRes    = $this->ai->generateImage($imgPrompt);
-                if (! empty($imgRes['ok']) && ! empty($imgRes['image_url'])) {
-                    $imageUrl     = (string) $imgRes['image_url'];
-                    $replyText    = trim((string) ($plan['direct_reply'] ?? '')) ?: 'Generated image for your prompt.';
-                    $responseType = 'image';
+                $imgPrompt   = trim((string) ($plan['image_prompt'] ?? '')) ?: ($followUpVisualPrompt ?? $msg);
+                $imgRes      = $this->ai->generateImage($imgPrompt);
+                $externalUrl = (! empty($imgRes['ok']) && ! empty($imgRes['image_url']))
+                    ? (string) $imgRes['image_url']
+                    : null;
+
+                $images = $this->designs->generateEventDesignConcepts($imgPrompt, $externalUrl);
+                if ($images !== []) {
+                    $imageUrl               = (string) ($images[0]['url'] ?? '');
+                    $responseType           = 'image';
+                    $meta['images']         = $images;
+                    $meta['image_url']      = $imageUrl;
+                    $meta['image_provider'] = $externalUrl !== null
+                        ? (string) ($imgRes['provider'] ?? 'external')
+                        : 'outplay_design_studio';
+
+                    $plannedReply = trim((string) ($plan['direct_reply'] ?? ''));
+                    if (
+                        $plannedReply !== ''
+                        && ! preg_match('/\b(sorry|unable|cannot|can\'t|technical|could not|apolog|क्षम|माफ|नहीं हो पा)\b/iu', $plannedReply)
+                    ) {
+                        $replyText = $plannedReply;
+                    } else {
+                        $replyText = 'Here are the generated event visual concepts below. Click **PNG** or **SVG** on any card to download, or tell me the event title and theme to customize further.';
+                    }
                 } else {
-                    $replyText    = trim((string) ($plan['direct_reply'] ?? '')) ?: 'Could not generate an external AI image right now.';
-                    $responseType = 'text';
+                    $replyText    = 'Unable to render an image for that prompt right now. Please try specifying an event title or poster style.';
+                    $responseType = 'error';
                 }
             }
         } elseif ($mode === 'general') {
-            $replyText = trim((string) ($plan['direct_reply'] ?? ''));
+            if ($this->looksLikeEventsOrScheduleQuery($msg)) {
+                $fallbackQuery = 'SELECT e.id, e.title, e.event_type, e.venue, e.start_date, e.end_date, e.registration_deadline, e.status FROM events e ORDER BY e.start_date DESC LIMIT 15';
+                $execFallback  = $this->dbQuery->executeAuthorizedSelect($fallbackQuery, $actor);
+                if (! empty($execFallback['ok'])) {
+                    $mode                 = 'database';
+                    $meta['mode']         = 'database';
+                    $synthSystem          = $this->buildDatabaseSynthesisPrompt($actor, $targetLang['rule']);
+                    $synthInput           = "User Question: {$msg}\n\n"
+                        . "Verified Database Retrieval Results (JSON):\n"
+                        . json_encode([[
+                            'purpose'   => 'Authorized Events & Schedule',
+                            'ok'        => true,
+                            'row_count' => $execFallback['row_count'] ?? 0,
+                            'rows'      => $execFallback['rows'] ?? [],
+                            'error'     => null,
+                        ]], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+                        . "\n\nNote: Format concisely using a clean Markdown table (4-6 key columns) or bullet list strictly in the user's locked language.";
+                    $synthRes = $this->ai->chatCompletion(
+                        $synthSystem,
+                        [['role' => 'user', 'content' => $synthInput]],
+                        ['temperature' => 0.25, 'max_tokens' => 950]
+                    );
+                    if (! empty($synthRes['ok'])) {
+                        $replyText    = trim((string) $synthRes['content']);
+                        $responseType = str_contains($replyText, '|') ? 'table' : 'text';
+                    }
+                }
+            }
+
+            if ($replyText === '') {
+                $replyText = trim((string) ($plan['direct_reply'] ?? ''));
+            }
+            if ($replyText === '') {
+                $plainRes = $this->ai->chatCompletion(
+                    "You are the OUTPLAY Intelligent AI Assistant. {$targetLang['rule']} Reply concisely and helpfully without returning JSON.",
+                    $plannerMsgs,
+                    ['temperature' => 0.3, 'max_tokens' => 700]
+                );
+                if (! empty($plainRes['ok'])) {
+                    $replyText = trim((string) ($plainRes['content'] ?? ''));
+                }
+            }
             if ($replyText === '') {
                 return [
                     'ok'         => false,
@@ -161,7 +250,7 @@ class ChatbotAssistantService
                 $reportHtml   = (string) ($reportRes['html'] ?? '');
                 $responseType = 'report';
 
-                $synthPrompt = $this->buildReportSummaryPrompt($actor);
+                $synthPrompt = $this->buildReportSummaryPrompt($actor, $targetLang['rule']);
                 $synthUser   = "User request: {$msg}\n\nReport Title: {$reportTitle}\nVerified Database Report Data (JSON):\n"
                     . json_encode($reportRes['summary'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
@@ -226,11 +315,36 @@ class ChatbotAssistantService
 
                 // If ALL queries were blocked as unauthorized, refuse clearly
                 $anySuccess = count(array_filter($queryResults, static fn ($r) => ! empty($r['ok']))) > 0;
+                $totalRows  = array_sum(array_map(static fn ($r) => (int) ($r['row_count'] ?? 0), $queryResults));
+
+                // Safety net: if a small model over-filtered OR wrote bad SQL on a broad events/schedule query, fetch active authorized events
+                if (
+                    $totalRows === 0
+                    && ! $unauthorizedHit
+                    && $this->looksLikeEventsOrScheduleQuery($msg)
+                    && ! preg_match('/\b(today|tomorrow|yesterday|WebFusion|TechForge|\d{4})\b|आज|कल/iu', $msg)
+                ) {
+                    $broadExec = $this->dbQuery->executeAuthorizedSelect(
+                        'SELECT e.id, e.title, e.event_type, e.venue, e.start_date, e.end_date, e.registration_deadline, e.status FROM events e ORDER BY e.start_date DESC LIMIT 15',
+                        $actor
+                    );
+                    if (! empty($broadExec['ok']) && ! empty($broadExec['rows'])) {
+                        $anySuccess   = true;
+                        $queryResults = [[
+                            'purpose'   => 'Authorized Events & Schedule',
+                            'ok'        => true,
+                            'row_count' => $broadExec['row_count'] ?? count($broadExec['rows']),
+                            'rows'      => $broadExec['rows'],
+                            'error'     => null,
+                        ]];
+                    }
+                }
+
                 if ($unauthorizedHit && ! $anySuccess) {
                     $replyText    = 'Access Denied: ' . $unauthorizedError;
                     $responseType = 'error';
                 } else {
-                    $synthSystem = $this->buildDatabaseSynthesisPrompt($actor);
+                    $synthSystem = $this->buildDatabaseSynthesisPrompt($actor, $targetLang['rule']);
                     $synthInput  = "User Question: {$msg}\n\n"
                         . "Verified Database Retrieval Results (JSON):\n"
                         . json_encode($queryResults, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
@@ -269,6 +383,18 @@ class ChatbotAssistantService
             }
         }
 
+        $replyText = $this->stripStrayHtmlFromMarkdown($replyText);
+        $replyText = $this->sanitizeFalsePermissionRefusal(
+            $replyText,
+            $msg,
+            $mode,
+            $hasVisualKeyword || $followUpVisualPrompt !== null,
+            $actor,
+            $targetLang
+        );
+        $replyText = $this->enforceLockedLanguageOutput($replyText, $targetLang, $images !== []);
+        $replyText = $this->stripStrayHtmlFromMarkdown($replyText);
+
         $messageId = $this->messages->recordTurn([
             'thread_id'     => (int) $thread['id'],
             'user_id'       => $userId,
@@ -295,11 +421,12 @@ class ChatbotAssistantService
             'report_title'  => $reportTitle,
             'report_html'   => $reportHtml,
             'image_url'     => $imageUrl,
+            'images'        => $images,
             'data_grounded' => in_array($mode, ['database', 'hybrid', 'report'], true),
         ];
     }
 
-    private function buildPlannerSystemPrompt(array $actor, string $schemaPrompt): string
+    private function buildPlannerSystemPrompt(array $actor, string $schemaPrompt, string $languageRule = ''): string
     {
         $now          = date('Y-m-d H:i:s');
         $role         = $actor['role'] ?? 'guest';
@@ -308,15 +435,19 @@ class ChatbotAssistantService
         $collegeName  = $actor['college_name'] ?: 'Not specified';
         $collegeId    = $actor['college_id'] ?: 'null';
         $userId       = (int) ($actor['user_id'] ?? 0);
+        $imgCapability = $this->permissions->canGenerateImages($actor)
+            ? 'ALLOWED for this signed-in user'
+            : 'RESTRICTED (only if explicitly asked to generate an image)';
 
         return <<<PROMPT
-You are the Drishya EventOS Intelligent AI Assistant — a helpful, ChatGPT-like conversational assistant embedded inside a CodeIgniter 4 Event Management & Hackathon Evaluation Platform.
+You are the OUTPLAY Intelligent AI Assistant — a helpful, conversational assistant embedded inside the OUTPLAY Event Management, Competition & Hackathon Evaluation Platform. Never mention Drishya or Drishya EventOS; our platform name is strictly OUTPLAY.
 
 CURRENT AUTHENTICATED USER (AUTHORITATIVE SERVER SESSION):
 - Name: {$userName}
 - User ID: {$userId}
 - Role: {$role} ({$roleDisplay})
 - College: {$collegeName} (college_id: {$collegeId})
+- Event Image/Poster Generation: {$imgCapability}
 - Current Server Time: {$now}
 
 {$schemaPrompt}
@@ -346,23 +477,23 @@ OUTPUT ONLY VALID JSON matching this exact schema:
   "direct_reply": null
 }
 
-MULTILINGUAL & CONCISE REPLY RULES (NO LANGUAGE RESTRICTIONS):
-- Detect the exact language and script of the user's message (Marathi, Hindi, Hinglish, Tamil, Telugu, Gujarati, Bengali, Kannada, Malayalam, Punjabi, Urdu, English, Spanish, French, German, Arabic, Japanese, etc.).
-- ALWAYS write "direct_reply" or "unauthorized_reason" in the EXACT same language and script the user used. Never restrict or refuse any language.
+STRICT LANGUAGE & CONCISE REPLY RULES:
+- {$languageRule}
+- Never switch to another script or language unless the user explicitly asks to translate or writes in that language.
 - Keep replies warm, polite, natural, and concise—focused ONLY on the exact information the user asked for without dumping extra lists or unnecessary details.
 
 RULES BY MODE:
 1. "general":
    - Greetings ("Hi", "Hello", "नमस्कार", "नमस्ते"), casual chat, programming/tech/academic help, or platform workflow explanations that do NOT need live DB records.
-   - Put a friendly, helpful, well-formatted Markdown response in "direct_reply" in the user's language. Leave "sql_queries" empty.
+   - Put a friendly, helpful, well-formatted Markdown response in "direct_reply" in the locked language. Leave "sql_queries" empty.
+   - IMPORTANT: Never claim you generated/rendered an image or poster inside "general" mode — only use mode="image" when the user explicitly asks to create/generate/draw/design an image, poster, banner, or logo.
 2. "image":
-   - When the user asks to generate, draw, or design an image, poster, banner, or artwork.
-   - ONLY allowed for `super_admin`, `college_president`, or `teacher`. If a guest, student, judge, or verifier asks to generate an image/logo/poster, set mode="unauthorized" and explain that only College President, Teacher / Coordinator, and Super Admin accounts have access.
-   - Put a concise descriptive English visual prompt in "image_prompt" and a short confirmation message in the user's language in "direct_reply".
+   - ONLY when the user explicitly asks to generate, draw, or design an image, poster, banner, logo, or artwork (or follows up on a previously generated image in history).
+   - NEVER use mode="image" for greetings ("good morning", "hi", "hello") or unrelated questions, and NEVER copy or repeat permission restriction text inside "general" replies.
+   - Put a concise descriptive English visual prompt in "image_prompt" and a short confirmation caption in the locked language in "direct_reply" (never apologize or say images cannot be displayed). The backend handles image permission checks automatically.
 2. "database" or "hybrid":
-   - Any question asking about actual events, deadlines, registrations, teams, submissions, marks, results, certificates, passes, lab allocations, judges, rubrics, duplicates, expenses, check-ins, users, or counts/analytics.
-   - Write 1 to 3 MySQL/MariaDB SELECT queries using ONLY the authorized tables and columns listed above.
-   - Use explicit JOINs (never comma-separated tables in FROM), never use SQL comments (-- or /*), never use DML/DDL, and always include a LIMIT (<= 50).
+   - Any question (in ANY language: English, Hindi, Marathi, Gujarati, Tamil, Telugu, Bengali, etc.) asking about actual events, schedules ("कब है", "लिस्ट करो", "ઇવેન્ટ્સ ક્યારે છે", "நிகழ்வு எப்போது", "इव्हेंट्स दाखवा"), deadlines, registrations, teams, submissions, marks, results, certificates, passes, lab allocations, judges, rubrics, duplicates, expenses, check-ins, users, or counts/analytics.
+   - Write 1 to 2 concise MySQL/MariaDB SELECT queries picking ONLY 4-7 relevant columns (never SELECT *), using ONLY the authorized tables/columns listed above, explicit JOINs, no SQL comments, and `LIMIT 25`.
    - Remember: The backend automatically enforces row-level security on every table for the user's role, so you should still write clean queries (e.g., for student's registrations query `registrations`, for judge's pending evaluations query `judge_assignments` where `assignment_status IN ('assigned','in_progress','reopened')`, for teacher's multi-event students query `registrations` GROUP BY `user_id` HAVING `COUNT(DISTINCT event_id) > 3`).
 3. "report":
    - When the user asks to generate/build/show a report (e.g. "Generate the report for the current event", "Generate the event expense report", "Generate a college-wise participation report", "Generate a report of students who participated in multiple competitions").
@@ -376,14 +507,14 @@ If the user is a Guest (not logged in) and asks for personal data ("my registrat
 PROMPT;
     }
 
-    private function buildDatabaseSynthesisPrompt(array $actor): string
+    private function buildDatabaseSynthesisPrompt(array $actor, string $languageRule = ''): string
     {
         $role        = $actor['role'] ?? 'guest';
         $roleDisplay = $actor['role_display'] ?? 'User';
         $userName    = $actor['name'] ?? 'User';
 
         return <<<PROMPT
-You are the Drishya EventOS Intelligent AI Assistant responding to {$userName} (Role: {$roleDisplay}, role key: {$role}).
+You are the OUTPLAY Intelligent AI Assistant responding to {$userName} (Role: {$roleDisplay}, role key: {$role}). Always refer to the platform as OUTPLAY.
 
 STRICT GROUNDING & ACCURACY RULES:
 1. Base all platform facts, counts, dates, scores, statuses, and names EXCLUSIVELY on the Verified Database Retrieval Results JSON provided in the user prompt.
@@ -391,27 +522,28 @@ STRICT GROUNDING & ACCURACY RULES:
 3. If a query failed or returned `unauthorized`, do not pretend you found data; explain clearly what could not be accessed.
 4. Preserve Judge strict anonymity: never speculate about student/team identities if role is `judge`.
 5. For students asking where to download certificates or passes, mention the actual platform paths when relevant (`/student/certificates`, `/student/passes`, `/student/results`, `/student/submissions`).
-6. Format cleanly and match the user's language:
-   - ALWAYS respond in the EXACT same language and script as the user's question (e.g., Marathi in Marathi, Hindi in Hindi, Hinglish in Hinglish, English in English, etc.).
+6. Format cleanly and follow the locked output language:
+   - {$languageRule}
+   - Write in clean Markdown ONLY (NEVER output raw HTML tags like `<p>` or `<br>`, and NEVER wrap Markdown tables inside ``` code fences). Never mix random scripts or foreign Cyrillic characters into Indic text.
+   - Keep Markdown tables compact with 4-6 human-friendly columns (e.g. Event, Type, Venue, Date, Status) instead of dumping 15 raw database columns.
    - Use concise conversational intro + clear indicator that this is based on live platform data.
-   - Use Markdown tables for multi-row lists (students, events, marks, deadlines, expenses, evaluations).
    - Use bullet points or numbered steps for guidance/explanations.
    - Keep tone warm, clear, and ChatGPT-like.
 PROMPT;
     }
 
-    private function buildReportSummaryPrompt(array $actor): string
+    private function buildReportSummaryPrompt(array $actor, string $languageRule = ''): string
     {
         $roleDisplay = $actor['role_display'] ?? 'User';
         return <<<PROMPT
-You are the Drishya EventOS Intelligent AI Assistant summarizing a newly generated HTML report for a {$roleDisplay}.
-Write a brief, executive 3-5 bullet summary in the EXACT same language and script as the user's request, strictly using the Verified Database Report Data JSON provided. Never invent numbers. Mention that the full structured report is rendered below with Print and PDF export options.
+You are the OUTPLAY Intelligent AI Assistant summarizing a newly generated HTML report for a {$roleDisplay}.
+Write a brief, executive 3-5 bullet summary strictly using the Verified Database Report Data JSON provided. {$languageRule} Never invent numbers. Mention that the full structured report is rendered below with Print and PDF export options.
 PROMPT;
     }
 
     private function attemptSqlRepair(array $actor, string $schemaPrompt, string $userMsg, string $badSql, string $dbError): ?string
     {
-        $sys = "You are a MySQL SQL fixer for Drishya EventOS. Fix ONLY the syntax or column name error in the SELECT query below using ONLY the authorized schema.\n\n"
+        $sys = "You are a MySQL SQL fixer for OUTPLAY. Fix ONLY the syntax or column name error in the SELECT query below using ONLY the authorized schema.\n\n"
             . $schemaPrompt
             . "\n\nReturn ONLY JSON: {\"sql\": \"SELECT ...\"}";
 
@@ -451,5 +583,379 @@ PROMPT;
         }
 
         return mb_strimwidth(implode(' | ', $hints), 0, 400, '...');
+    }
+
+    /**
+     * Determine the explicit target output language from UI selector, inline request, script, or Romanized keywords.
+     *
+     * @return array{code: string, label: string, rule: string}
+     */
+    private function resolveTargetLanguage(string $msg, string $langHint): array
+    {
+        $hint = strtolower(trim($langHint));
+        if ($hint !== '' && $hint !== 'auto') {
+            if (str_starts_with($hint, 'en')) {
+                return [
+                    'code'  => 'en',
+                    'label' => 'English',
+                    'rule'  => 'LOCKED OUTPUT LANGUAGE: English (Latin script only). Reply strictly in natural English regardless of brevity or casual phrasing. NEVER output Hindi, Marathi, or Devanagari.',
+                ];
+            }
+            if (str_starts_with($hint, 'hi')) {
+                return [
+                    'code'  => 'hi',
+                    'label' => 'Hindi',
+                    'rule'  => 'LOCKED OUTPUT LANGUAGE: Hindi (हिन्दी, Devanagari script only). Reply 100% in natural Hindi — NEVER write English sentences or bilingual translations (only proper names like OUTPLAY, WebFusion 3.0, TechForge stay in English).',
+                ];
+            }
+            if (str_starts_with($hint, 'mr')) {
+                return [
+                    'code'  => 'mr',
+                    'label' => 'Marathi',
+                    'rule'  => 'LOCKED OUTPUT LANGUAGE: Marathi (मराठी, Devanagari script only). Reply 100% in natural Marathi — NEVER write English sentences (only proper names like OUTPLAY stay in English).',
+                ];
+            }
+
+            $langNames = [
+                'ta' => ['Tamil', 'தமிழ்'],
+                'te' => ['Telugu', 'తెలుగు'],
+                'bn' => ['Bengali', 'বাংলা'],
+                'gu' => ['Gujarati', 'ગુજરાતી'],
+                'kn' => ['Kannada', 'ಕನ್ನಡ'],
+                'ml' => ['Malayalam', 'മലയാളം'],
+                'pa' => ['Punjabi', 'ਪੰਜਾਬੀ'],
+                'ur' => ['Urdu', 'اردو'],
+                'es' => ['Spanish', 'Español'],
+                'fr' => ['French', 'Français'],
+                'de' => ['German', 'Deutsch'],
+                'ar' => ['Arabic', 'العربية'],
+                'ja' => ['Japanese', '日本語'],
+            ];
+            $prefix = substr($hint, 0, 2);
+            if (isset($langNames[$prefix])) {
+                [$name, $native] = $langNames[$prefix];
+                return [
+                    'code'  => $prefix,
+                    'label' => $name,
+                    'rule'  => "LOCKED OUTPUT LANGUAGE: {$name} ({$native} script). Write the entire response strictly in clean {$name}.",
+                ];
+            }
+        }
+
+        // Inline explicit language instruction even when selector is "auto"
+        $inlineRequests = [
+            'hi' => ['Hindi', 'LOCKED OUTPUT LANGUAGE: Hindi (हिन्दी, Devanagari script only).', '/\b(in\s+hindi|hindi\s+me(?:in)?|speak\s+hindi|reply\s+in\s+hindi)\b|हिन्दी\s*में|हिंदी\s*में/iu'],
+            'mr' => ['Marathi', 'LOCKED OUTPUT LANGUAGE: Marathi (मराठी, Devanagari script only).', '/\b(in\s+marathi|marathi\s+madhe|marathi\s+me)\b|मराठीत|मराठी\s*मध्ये/iu'],
+            'gu' => ['Gujarati', 'LOCKED OUTPUT LANGUAGE: Gujarati (ગુજરાતી script).', '/\b(in\s+gujarati|gujarati\s+ma)\b|ગુજરાતીમાં/iu'],
+            'ta' => ['Tamil', 'LOCKED OUTPUT LANGUAGE: Tamil (தமிழ் script).', '/\b(in\s+tamil)\b|தமிழில்/iu'],
+            'te' => ['Telugu', 'LOCKED OUTPUT LANGUAGE: Telugu (తెలుగు script).', '/\b(in\s+telugu)\b|తెలుగులో/iu'],
+            'bn' => ['Bengali', 'LOCKED OUTPUT LANGUAGE: Bengali (বাংলা script).', '/\b(in\s+bengali|in\s+bangla)\b|বাংলায়/iu'],
+            'kn' => ['Kannada', 'LOCKED OUTPUT LANGUAGE: Kannada (ಕನ್ನಡ script).', '/\b(in\s+kannada)\b|ಕನ್ನಡದಲ್ಲಿ/iu'],
+            'ml' => ['Malayalam', 'LOCKED OUTPUT LANGUAGE: Malayalam (മലയാളം script).', '/\b(in\s+malayalam)\b|മലയാളത്തിൽ/iu'],
+            'pa' => ['Punjabi', 'LOCKED OUTPUT LANGUAGE: Punjabi (ਪੰਜਾਬੀ script).', '/\b(in\s+punjabi)\b|ਪੰਜਾਬੀ\s*ਵਿੱਚ/iu'],
+            'ur' => ['Urdu', 'LOCKED OUTPUT LANGUAGE: Urdu (اردو script).', '/\b(in\s+urdu)\b/i'],
+            'es' => ['Spanish', 'LOCKED OUTPUT LANGUAGE: Spanish.', '/\b(in\s+spanish|en\s+espa[ñn]ol)\b/iu'],
+            'fr' => ['French', 'LOCKED OUTPUT LANGUAGE: French.', '/\b(in\s+french|en\s+fran[çc]ais)\b/iu'],
+            'de' => ['German', 'LOCKED OUTPUT LANGUAGE: German.', '/\b(in\s+german|auf\s+deutsch)\b/iu'],
+            'ar' => ['Arabic', 'LOCKED OUTPUT LANGUAGE: Arabic.', '/\b(in\s+arabic)\b/i'],
+            'ja' => ['Japanese', 'LOCKED OUTPUT LANGUAGE: Japanese.', '/\b(in\s+japanese)\b/i'],
+        ];
+        foreach ($inlineRequests as $code => [$label, $rule, $pattern]) {
+            if (preg_match($pattern, $msg)) {
+                return ['code' => $code, 'label' => $label, 'rule' => $rule];
+            }
+        }
+
+        // Script detection when UI selector is "auto"
+        if (preg_match('/[\x{0900}-\x{097F}]/u', $msg)) {
+            $isMarathi = (bool) preg_match('/\b(आहे|आहेत|नाही|माझ्या|माझा|तुम्ही|काय|कसे|कशी|माहिती|कृपया|येथे|सांगा|दाखवा|केव्हा|स्पर्धा|इव्हेंट|इव्हेंट्स)\b/u', $msg);
+            $label     = $isMarathi ? 'Marathi' : 'Hindi';
+            $code      = $isMarathi ? 'mr' : 'hi';
+            return [
+                'code'  => $code,
+                'label' => $label,
+                'rule'  => "LOCKED OUTPUT LANGUAGE: {$label} (Devanagari script only).",
+            ];
+        }
+
+        $scriptMap = [
+            'ta' => ['Tamil', '/[\x{0B80}-\x{0BFF}]/u'],
+            'te' => ['Telugu', '/[\x{0C00}-\x{0C7F}]/u'],
+            'kn' => ['Kannada', '/[\x{0C80}-\x{0CFF}]/u'],
+            'ml' => ['Malayalam', '/[\x{0D00}-\x{0D7F}]/u'],
+            'bn' => ['Bengali', '/[\x{0980}-\x{09FF}]/u'],
+            'gu' => ['Gujarati', '/[\x{0A80}-\x{0AFF}]/u'],
+            'pa' => ['Punjabi', '/[\x{0A00}-\x{0A7F}]/u'],
+            'ar' => ['Arabic/Urdu', '/[\x{0600}-\x{06FF}]/u'],
+            'ja' => ['Japanese', '/[\x{3040}-\x{30FF}\x{4E00}-\x{9FFF}]/u'],
+        ];
+        foreach ($scriptMap as $code => [$label, $pattern]) {
+            if (preg_match($pattern, $msg)) {
+                return [
+                    'code'  => $code,
+                    'label' => $label,
+                    'rule'  => "LOCKED OUTPUT LANGUAGE: {$label}. Reply in pure clean {$label} using its native script.",
+                ];
+            }
+        }
+
+        // Romanized Marathi / Gujarati / Tamil / Hinglish keywords
+        if (preg_match('/\b(aahe|ahe|kasa|kashi|kuthay|kuthe|dakhva|sanga|tumhi|majhya|maza|mahiti|kevha|spardha)\b/i', $msg)) {
+            return [
+                'code'  => 'mr_latn',
+                'label' => 'Romanized Marathi',
+                'rule'  => 'Reply in clear conversational Marathi matching the user.',
+            ];
+        }
+        if (preg_match('/\b(kem\s*cho|chhe|che|tame|tamne|kyare|batao\s+gujarati|su\s+chhe|kevi\s+rite)\b/i', $msg)) {
+            return [
+                'code'  => 'gu_latn',
+                'label' => 'Romanized Gujarati',
+                'rule'  => 'Reply in clear conversational Gujarati matching the user.',
+            ];
+        }
+        if (preg_match('/\b(vanakkam|eppo|enna|eppadi|sollunga|irukku|kattunga)\b/i', $msg)) {
+            return [
+                'code'  => 'ta_latn',
+                'label' => 'Romanized Tamil',
+                'rule'  => 'Reply in clear conversational Tamil matching the user.',
+            ];
+        }
+        if (preg_match('/\b(kya|kaise|kaisa|kaisi|mujhe|mera|meri|batao|bataiye|dikhao|chahiye|nahi|haan|namaste|dhanyawad|shukriya|kitne|kaun|karo|kab\s+hai|list\s+karo|haal\s+hai)\b/i', $msg)) {
+            return [
+                'code'  => 'hi_latn',
+                'label' => 'Hinglish',
+                'rule'  => 'LOCKED OUTPUT LANGUAGE: Hinglish / conversational Hindi-English matching the user.',
+            ];
+        }
+
+        return [
+            'code'  => 'en',
+            'label' => 'English',
+            'rule'  => 'LOCKED OUTPUT LANGUAGE: English (Latin script only). Even for short or casual phrases like "cant see" or "where is the image", you MUST reply strictly in natural English. NEVER switch to Hindi, Marathi, or Devanagari.',
+        ];
+    }
+
+    /**
+     * Detect follow-up complaints about missing images so artwork concepts are regenerated instead of text apologies.
+     *
+     * @param array<int, array<string, mixed>> $recentTurns
+     */
+    private function detectImageFollowUpPrompt(string $msg, array $recentTurns): ?string
+    {
+        if (! preg_match('/\b(where\s+is\s+(the\s+|my\s+)?(image|poster|banner|logo|artwork|picture|pic)|can\s*\'?\s*t\s+see|cannot\s+see|not\s+showing|not\s+visible|did\s+not\s+appear|didn\s*\'?\s*t\s+appear|no\s+image|missing\s+(the\s+|my\s+)?(image|poster|logo))\b/i', $msg)) {
+            return null;
+        }
+
+        for ($i = count($recentTurns) - 1; $i >= 0; $i--) {
+            $turn  = $recentTurns[$i];
+            $uMsg  = (string) ($turn['user_message'] ?? '');
+            $bMsg  = (string) ($turn['bot_reply'] ?? '');
+            $rType = (string) ($turn['response_type'] ?? '');
+            if ($rType === 'error' || preg_match('/^(Access restricted:|Only College President, Teacher \/ Coordinator)/iu', $bMsg)) {
+                continue;
+            }
+            $isVis = $rType === 'image' || preg_match('/\b(image|poster|banner|logo|emblem|flyer|artwork|design)\b/i', $uMsg);
+            if ($isVis && trim($uMsg) !== '') {
+                return $uMsg;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Guarantee Indic scripts never leak when English is locked.
+     */
+    private function enforceLockedLanguageOutput(string $replyText, array $targetLang, bool $hasImages): string
+    {
+        if (($targetLang['code'] ?? 'en') !== 'en' || $replyText === '') {
+            return $replyText;
+        }
+
+        if (! preg_match('/[\x{0900}-\x{0D7F}]/u', $replyText)) {
+            return $replyText;
+        }
+
+        $rewrite = $this->ai->chatCompletion(
+            'Translate the assistant message strictly into clear, concise natural English (Latin script only). Preserve Markdown formatting and numbers. Return ONLY the English message.',
+            [['role' => 'user', 'content' => $replyText]],
+            ['temperature' => 0.1, 'max_tokens' => 800]
+        );
+        if (! empty($rewrite['ok'])) {
+            $candidate = trim((string) ($rewrite['content'] ?? ''));
+            if ($candidate !== '' && ! preg_match('/[\x{0900}-\x{0D7F}]/u', $candidate)) {
+                return $candidate;
+            }
+        }
+
+        return $hasImages
+            ? 'Here are the generated event visual concepts below. Click **PNG** or **SVG** on any card to download.'
+            : 'I can help you in English. Could you please share a little more detail about what you need?';
+    }
+
+    private function isSimpleGreeting(string $msg): bool
+    {
+        $trimmed = trim($msg);
+        if (preg_match('/^(good\s+(morning|afternoon|evening|night)|gm|gn|hi+|hii+|hey+|hello+|helo+|namaste|namaskar|vanakkam|kem\s*cho|how\s+are\s+you|whats?\s*up|what\'?s\s+up|thanks?|thank\s+you|ok|okay|cool|great)(\s+(outplay|ai|assistant|bot|sir|madam|bro|kaise\s+ho|kya\s+haal\s+hai|aahe))?[\s!.,?]*$/iu', $trimmed)) {
+            return true;
+        }
+
+        return (bool) preg_match('/^(नमस्ते|नमस्कार|सुप्रभात|शुभ\s*प्रभात|शुभ\s*संध्या|कैसे\s*हैं|कैसे\s*हो|कैसी\s*हो|क्या\s*हाल\s*है|कसे\s*आहात|कशी\s*आहेस|કેમ\s*છો|મજામાં|વણક્કમ|வணக்கம்|நலமா|నమస్కారం|ನಮಸ್ಕಾರ|নমস্কার|ഹലോ|ਸਤਿ\s*ਸ੍ਰੀ\s*ਅਕਾਲ|धन्यवाद|शुक्रिया)([\s,!.]*(कैसे\s*(हो|हैं)|क्या\s*हाल\s*(है|हैं)|કહે|મજામાં|कसे\s*आहात))?[\s!.,?]*$/iu', $trimmed);
+    }
+
+    private function looksLikeEventsOrScheduleQuery(string $msg): bool
+    {
+        return (bool) preg_match('/(event|events|schedule|hackathon|competition|deadline|upcoming|इवेंट|इवेंट्स|कार्यक्रम|इव्हेंट|इव्हेंट्स|स्पर्धा|ઇવેન્ટ|ઇવેન્ટ્સ|કાર્યક્રમ|நிகழ்வு|நிகழ்வுகள்|ఈవెంట్|ಕಾರ್ಯಕ್ರಮ|ইভেন্ট|ਇਵੈਂਟ|ઇવેન્ટ\s*ક્યારે|लिस्ट\s*करो|कब\s*है)/iu', $msg);
+    }
+
+    private function stripStrayHtmlFromMarkdown(string $text): string
+    {
+        if ($text === '' || ! str_contains($text, '<')) {
+            return $text;
+        }
+        $clean = preg_replace('/<\s*br\s*\/?\s*>/i', "\n", $text);
+        $clean = preg_replace('/<\/\s*(p|div|li|tr)\s*>/i', "\n", (string) $clean);
+        $clean = preg_replace('/<\s*(p|div|ul|ol|li|strong|em|b|i)\b[^>]*>/i', '', (string) $clean);
+        $clean = preg_replace('/<\/\s*(ul|ol|strong|em|b|i)\s*>/i', '', (string) $clean);
+        return trim((string) preg_replace("/\n{3,}/", "\n\n", (string) $clean));
+    }
+
+    /**
+     * Handle short greetings cleanly through the active AI provider without stale history or planner JSON clutter.
+     */
+    private function handleGreetingTurn(
+        string $msg,
+        array $actor,
+        array $thread,
+        array $targetLang,
+        ?int $userId,
+        string $sessionToken,
+        string $role
+    ): array {
+        $userName    = trim((string) ($actor['name'] ?? ''));
+        $firstName   = $userName !== '' ? explode(' ', $userName)[0] : 'there';
+        $roleDisplay = (string) ($actor['role_display'] ?? 'User');
+
+        $sysPrompt = "You are the OUTPLAY Intelligent AI Assistant talking to {$firstName} ({$roleDisplay}). "
+            . "{$targetLang['rule']} Reply warmly, naturally, and concisely in 1-2 short sentences matching their greeting and offering help with OUTPLAY events, registrations, evaluations, or reports. "
+            . 'NEVER mention permissions, access restrictions, images, or internal rules.';
+
+        $res = $this->ai->chatCompletion(
+            $sysPrompt,
+            [['role' => 'user', 'content' => $msg]],
+            ['temperature' => 0.35, 'max_tokens' => 140]
+        );
+
+        $replyText = '';
+        if (! empty($res['ok'])) {
+            $candidate = trim((string) ($res['content'] ?? ''));
+            if (
+                $candidate !== ''
+                && ! preg_match('/(Only College President|Access restricted|generate images)/iu', $candidate)
+            ) {
+                $replyText = $candidate;
+            }
+        }
+
+        if ($replyText === '') {
+            if (! empty($res['error_code']) && $res['error_code'] === 'network_error') {
+                return [
+                    'ok'         => false,
+                    'thread_uid' => $thread['thread_uid'],
+                    'error_code' => 'network_error',
+                    'error'      => $res['error'] ?? 'Unable to reach the AI provider right now.',
+                ];
+            }
+            $lowerMsg = mb_strtolower($msg);
+            if (str_contains($lowerMsg, 'good morning') || $lowerMsg === 'gm') {
+                $replyText = "Good morning" . ($userId ? ", {$firstName}" : '') . "! Welcome to OUTPLAY. How can I assist you today?";
+            } elseif (str_contains($lowerMsg, 'good afternoon')) {
+                $replyText = "Good afternoon" . ($userId ? ", {$firstName}" : '') . "! How can I assist you on OUTPLAY today?";
+            } elseif (str_contains($lowerMsg, 'good evening')) {
+                $replyText = "Good evening" . ($userId ? ", {$firstName}" : '') . "! How can I help you with OUTPLAY today?";
+            } elseif (str_contains($lowerMsg, 'thank')) {
+                $replyText = "You're welcome! Let me know if you need anything else on OUTPLAY.";
+            } else {
+                $replyText = "Hello" . ($userId ? ", {$firstName}" : '') . "! How can I assist you with OUTPLAY today?";
+            }
+        }
+
+        $replyText = $this->enforceLockedLanguageOutput($replyText, $targetLang, false);
+        $status    = $this->ai->getStatus();
+
+        $messageId = $this->messages->recordTurn([
+            'thread_id'     => (int) $thread['id'],
+            'user_id'       => $userId,
+            'session_token' => $sessionToken !== '' ? $sessionToken : 'guest',
+            'user_role'     => $role,
+            'user_message'  => $msg,
+            'bot_reply'     => $replyText,
+            'response_type' => 'text',
+            'report_title'  => null,
+            'report_html'   => null,
+            'meta_json'     => json_encode([
+                'mode'     => 'general',
+                'provider' => $res['provider'] ?? ($status['provider'] ?? ''),
+                'model'    => $res['model'] ?? ($status['model'] ?? ''),
+                'lang'     => $targetLang['code'],
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        ]);
+
+        $this->threads->touchThread((int) $thread['id'], $msg);
+        $updatedThread = $this->threads->find((int) $thread['id']);
+
+        return [
+            'ok'            => true,
+            'message_id'    => $messageId,
+            'thread_uid'    => $thread['thread_uid'],
+            'thread_title'  => $updatedThread['title'] ?? $thread['title'],
+            'reply'         => $replyText,
+            'response_type' => 'text',
+            'report_title'  => null,
+            'report_html'   => null,
+            'image_url'     => null,
+            'images'        => [],
+            'data_grounded' => false,
+        ];
+    }
+
+    /**
+     * Prevent smaller local models from parroting image-permission boilerplate on ordinary prompts.
+     */
+    private function sanitizeFalsePermissionRefusal(
+        string $replyText,
+        string $userMsg,
+        string $mode,
+        bool $isVisualRequest,
+        array $actor,
+        array $targetLang
+    ): string {
+        if ($replyText === '' || $mode === 'unauthorized') {
+            return $replyText;
+        }
+
+        $isEcho = (bool) preg_match('/only\s+(?:logged-in\s+)?college\s+president.{0,80}generate\s+images/iu', $replyText);
+        if (! $isEcho) {
+            return $replyText;
+        }
+
+        if ($this->permissions->canGenerateImages($actor) || ! $isVisualRequest) {
+            $retry = $this->ai->chatCompletion(
+                "You are the OUTPLAY Intelligent AI Assistant. {$targetLang['rule']} Answer the user's message directly, helpfully, and concisely without mentioning permissions or access restrictions.",
+                [['role' => 'user', 'content' => $userMsg]],
+                ['temperature' => 0.3, 'max_tokens' => 500]
+            );
+            if (! empty($retry['ok'])) {
+                $clean = trim((string) ($retry['content'] ?? ''));
+                if ($clean !== '' && ! preg_match('/only\s+(?:logged-in\s+)?college\s+president.{0,80}generate\s+images/iu', $clean)) {
+                    return $clean;
+                }
+            }
+
+            return 'Hello! How can I assist you with OUTPLAY events, registrations, evaluations, or reports today?';
+        }
+
+        return $replyText;
     }
 }

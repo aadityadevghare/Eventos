@@ -27,7 +27,7 @@ $configGroups = [
 ];
 foreach ($settings as $s) {
     $k = (string) $s['setting_key'];
-    if (str_contains($k, 'ai') || str_contains($k, 'gemini') || str_contains($k, 'openai')) {
+    if (str_contains($k, 'ai') || str_contains($k, 'gemini') || str_contains($k, 'openai') || str_contains($k, 'ollama')) {
         $configGroups['AI & Assistant Engine'][] = $s;
     } elseif (str_contains($k, 'smtp') || str_contains($k, 'twilio') || str_contains($k, 'sms') || str_contains($k, 'mail')) {
         $configGroups['Email, SMTP & Alerts'][] = $s;
@@ -547,7 +547,17 @@ foreach ($settings as $s) {
                                 <div class="mb-3">
                                     <label class="form-label small fw-semibold mb-0"><?= esc(ucwords(str_replace('_', ' ', $key))) ?></label>
                                     <div class="text-secondary mb-1" style="font-size:0.73rem;"><?= esc($s['description'] ?? '') ?></div>
-                                    <?php if ($s['setting_type'] === 'bool'): ?>
+                                    <?php if ($key === 'ai_provider'): ?>
+                                        <select name="settings[<?= esc($key) ?>]" class="form-select form-select-sm">
+                                            <?php $providerOpts = ['auto' => 'Auto (Gemini / OpenAI / Local Ollama)', 'ollama' => 'Local Ollama (Offline / Local LLM)', 'gemini' => 'Google Gemini', 'openai' => 'OpenAI']; ?>
+                                            <?php foreach ($providerOpts as $pVal => $pLabel): ?>
+                                                <option value="<?= esc($pVal) ?>" <?= $s['setting_value'] === $pVal ? 'selected' : '' ?>><?= esc($pLabel) ?></option>
+                                            <?php endforeach; ?>
+                                            <?php if (! array_key_exists((string) $s['setting_value'], $providerOpts) && trim((string) $s['setting_value']) !== ''): ?>
+                                                <option value="<?= esc($s['setting_value']) ?>" selected><?= esc($s['setting_value']) ?></option>
+                                            <?php endif; ?>
+                                        </select>
+                                    <?php elseif ($s['setting_type'] === 'bool'): ?>
                                         <select name="settings[<?= esc($key) ?>]" class="form-select form-select-sm">
                                             <option value="1" <?= $s['setting_value'] === '1' ? 'selected' : '' ?>>Enabled (1)</option>
                                             <option value="0" <?= $s['setting_value'] === '0' ? 'selected' : '' ?>>Disabled (0)</option>

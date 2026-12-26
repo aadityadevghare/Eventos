@@ -15,6 +15,8 @@ $routes->get('validate-email', 'Home::validateEmail');
 $routes->post('chatbot/ask', 'ChatbotController::ask');
 $routes->get('chatbot/history', 'ChatbotController::history');
 $routes->get('chatbot/thread/(:segment)', 'ChatbotController::loadThread/$1');
+$routes->post('chatbot/thread/delete/(:segment)', 'ChatbotController::deleteThread/$1');
+$routes->delete('chatbot/thread/(:segment)', 'ChatbotController::deleteThread/$1');
 $routes->post('chatbot/new', 'ChatbotController::newThread');
 $routes->post('chatbot/tts', 'ChatbotController::tts');
 $routes->get('chatbot/report/pdf/(:num)', 'ChatbotController::exportReportPdf/$1');

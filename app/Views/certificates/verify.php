@@ -11,7 +11,7 @@
                 </div>
 
                 <form method="get" action="<?= base_url('verify-certificate') ?>" class="input-group mb-3">
-                    <input type="text" name="uid" id="certUidInput" class="form-control" value="<?= esc($queriedUid) ?>" placeholder="e.g. CERT-DRISHYA-2026-0001" required>
+                    <input type="text" name="uid" id="certUidInput" class="form-control" value="<?= esc($queriedUid) ?>" placeholder="e.g. CERT-OUTPLAY-2026-0001" required>
                     <button class="btn btn-primary px-4">Verify</button>
                 </form>
 

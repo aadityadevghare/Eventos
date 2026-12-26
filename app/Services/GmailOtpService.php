@@ -38,7 +38,7 @@ class GmailOtpService
             'user'       => trim((string) env('email.SMTPUser', '')),
             'pass'       => trim((string) env('email.SMTPPass', '')),
             'from_email' => trim((string) env('email.fromEmail', '')),
-            'from_name'  => trim((string) env('email.fromName', 'Drishya EventOS')) ?: 'Drishya EventOS',
+            'from_name'  => trim((string) env('email.fromName', 'OUTPLAY')) ?: 'OUTPLAY',
         ];
 
         try {
@@ -58,7 +58,7 @@ class GmailOtpService
         }
 
         if ($cfg['from_email'] === '') {
-            $cfg['from_email'] = $cfg['user'] ?: 'noreply@drishyaevents.local';
+            $cfg['from_email'] = $cfg['user'] ?: 'noreply@outplay.local';
         }
 
         return $cfg;
@@ -92,16 +92,16 @@ class GmailOtpService
             $mail->setFrom($smtp['from_email'], $smtp['from_name']);
             $mail->addAddress($toEmail, $recipientName);
             $mail->isHTML(true);
-            $mail->Subject = "Drishya EventOS — Your {$purpose} OTP: {$otp}";
+            $mail->Subject = "OUTPLAY — Your {$purpose} OTP: {$otp}";
             $mail->Body    = "
                 <div style='font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;'>
-                    <h2 style='color:#0f172a;margin-top:0;'>Drishya EventOS</h2>
+                    <h2 style='color:#0f172a;margin-top:0;'>OUTPLAY</h2>
                     <p>Hello <strong>" . esc($recipientName) . "</strong>,</p>
                     <p>Your 6-digit OTP for <strong>" . esc($purpose) . "</strong> is:</p>
                     <div style='font-size:32px;font-weight:bold;letter-spacing:8px;color:#2563eb;background:#f1f5f9;padding:14px 20px;border-radius:8px;text-align:center;margin:18px 0;'>{$otp}</div>
                     <p style='color:#64748b;font-size:13px;'>This OTP expires in 10 minutes. Never share it with anyone.</p>
                 </div>";
-            $mail->AltBody = "Drishya EventOS {$purpose} OTP: {$otp} (valid for 10 minutes).";
+            $mail->AltBody = "OUTPLAY {$purpose} OTP: {$otp} (valid for 10 minutes).";
             $mail->send();
 
             return ['sent' => true, 'dev_otp' => null, 'message' => 'A 6-digit OTP has been sent to your Gmail inbox (' . $toEmail . ').'];

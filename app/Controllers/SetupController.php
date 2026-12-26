@@ -15,7 +15,7 @@ class SetupController extends BaseController
         $status = $this->checkEnvironment();
 
         return $this->publicTemplate('public/setup', [
-            'pageTitle' => 'Platform Setup — Drishya EventOS',
+            'pageTitle' => 'Platform Setup — OUTPLAY',
             'status'    => $status,
         ]);
     }

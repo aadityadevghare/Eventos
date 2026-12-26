@@ -35,6 +35,10 @@ abstract class BaseController extends Controller
 
         $this->session  = service('session');
         $this->db       = Database::connect();
+        try {
+            $this->db->query("SET time_zone = '+05:30'");
+        } catch (\Throwable $e) {
+        }
         $this->audit    = new AuditService($this->db);
         $this->notifier = new NotificationService($this->db);
     }
@@ -94,7 +98,7 @@ abstract class BaseController extends Controller
         return view('templates/public_template', [
             'page'      => $page,
             'data'      => $data,
-            'pageTitle' => $data['pageTitle'] ?? 'Drishya EventOS',
+            'pageTitle' => $data['pageTitle'] ?? 'OUTPLAY',
         ] + $data);
     }
 

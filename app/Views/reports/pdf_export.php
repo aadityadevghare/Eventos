@@ -11,7 +11,7 @@
     </style>
 </head>
 <body>
-    <h2>Drishya EventOS — <?= esc($title) ?></h2>
+    <h2>OUTPLAY — <?= esc($title) ?></h2>
     <p><strong>Event:</strong> <?= esc($event['title'] ?? 'Platform Report') ?> &middot; <strong>Generated:</strong> <?= date('d M Y H:i') ?></p>
     <table>
         <thead>

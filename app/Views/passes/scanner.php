@@ -73,7 +73,7 @@
                                     <td class="small fw-semibold"><?= esc($rc['holder_name']) ?></td>
                                     <td class="small text-muted"><?= esc($rc['team_name'] ?? $rc['college_name']) ?></td>
                                     <td><span class="badge bg-light text-dark border"><?= esc($rc['verification_method']) ?></span></td>
-                                    <td class="small text-muted"><?= esc($rc['checked_in_at']) ?></td>
+                                    <td class="small text-muted text-nowrap"><?= format_ist($rc['checked_in_at']) ?></td>
                                 </tr>
                             <?php endforeach; ?>
                         <?php endif; ?>

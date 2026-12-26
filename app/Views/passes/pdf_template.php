@@ -15,7 +15,7 @@
 <body>
 <div class="pass-card">
     <div class="pass-header">
-        <div style="font-size:10px;letter-spacing:2px;color:#93c5fd;">DRISHYA EVENTOS &middot; OFFICIAL ENTRY PASS</div>
+        <div style="font-size:10px;letter-spacing:2px;color:#93c5fd;">OUTPLAY &middot; OFFICIAL ENTRY PASS</div>
         <div style="font-size:18px;font-weight:bold;margin-top:4px;"><?= esc($pass['event_title']) ?></div>
     </div>
     <div class="pass-body">

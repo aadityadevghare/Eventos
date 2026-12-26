@@ -25,7 +25,7 @@
                             <td class="small text-muted"><?= esc($c['team_name'] ?? $c['college_name']) ?></td>
                             <td class="small"><?= esc($c['verifier_name']) ?></td>
                             <td><span class="badge bg-light text-dark border"><?= esc($c['verification_method']) ?></span></td>
-                            <td class="small text-muted"><?= esc($c['checked_in_at']) ?></td>
+                            <td class="small text-muted text-nowrap"><?= format_ist($c['checked_in_at']) ?></td>
                         </tr>
                     <?php endforeach; ?>
                 <?php endif; ?>

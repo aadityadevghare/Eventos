@@ -163,7 +163,7 @@ class NotificationService
             'user'       => trim((string) env('email.SMTPUser', '')),
             'pass'       => trim((string) env('email.SMTPPass', '')),
             'from_email' => trim((string) env('email.fromEmail', '')),
-            'from_name'  => trim((string) env('email.fromName', 'Drishya EventOS')) ?: 'Drishya EventOS',
+            'from_name'  => trim((string) env('email.fromName', 'OUTPLAY')) ?: 'OUTPLAY',
         ];
 
         try {
@@ -192,7 +192,7 @@ class NotificationService
         }
 
         if ($cfg['from_email'] === '') {
-            $cfg['from_email'] = $cfg['user'] ?: 'noreply@drishyaevents.local';
+            $cfg['from_email'] = $cfg['user'] ?: 'noreply@outplay.local';
         }
 
         return $cfg;
@@ -224,14 +224,14 @@ class NotificationService
             $mail->setFrom($cfg['from_email'], $cfg['from_name']);
             $mail->addAddress($user['email'], $user['name']);
             $mail->isHTML(true);
-            $mail->Subject = 'Drishya EventOS — ' . $subject;
+            $mail->Subject = 'OUTPLAY — ' . $subject;
             $mail->Body    = '<div style="font-family:Inter,Arial,sans-serif;max-width:560px;margin:auto;padding:20px;border:1px solid #e2e8f0;border-radius:10px;">'
-                . '<div style="font-size:12px;color:#2563eb;font-weight:700;text-transform:uppercase;">Drishya EventOS Alert</div>'
+                . '<div style="font-size:12px;color:#2563eb;font-weight:700;text-transform:uppercase;">OUTPLAY Alert</div>'
                 . '<h3 style="margin:6px 0 12px;color:#0f172a;">' . esc($subject) . '</h3>'
                 . '<p style="color:#334155;line-height:1.5;">Hello <strong>' . esc($user['name']) . '</strong>,</p>'
                 . '<p style="color:#334155;line-height:1.5;">' . nl2br(esc($body)) . '</p>'
                 . '<hr style="border:none;border-top:1px solid #e2e8f0;margin:16px 0;">'
-                . '<p style="font-size:12px;color:#64748b;margin:0;">This is an automated real-time notification from Drishya EventOS.</p>'
+                . '<p style="font-size:12px;color:#64748b;margin:0;">This is an automated real-time notification from OUTPLAY.</p>'
                 . '</div>';
             $mail->AltBody = $subject . "\n\n" . $body;
             $mail->send();

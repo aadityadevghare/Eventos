@@ -52,7 +52,7 @@ class Home extends BaseController
         }
 
         return $this->publicTemplate('public/home', [
-            'pageTitle'  => 'Drishya EventOS — Hackathon & Event Management Platform',
+            'pageTitle'  => 'OUTPLAY — Competitions, Hackathons & Events Platform',
             'events'     => $events,
             'stats'      => $stats,
             'needsSetup' => $needsSetup,

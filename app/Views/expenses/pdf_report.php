@@ -12,7 +12,7 @@
     </style>
 </head>
 <body>
-    <h2>Drishya EventOS — Event Expense Report</h2>
+    <h2>OUTPLAY — Event Expense Report</h2>
     <p><strong>Event:</strong> <?= esc($event['title']) ?> &middot; <strong>Generated:</strong> <?= date('d M Y H:i') ?></p>
     <table>
         <thead><tr><th>Date</th><th>Title</th><th>Category</th><th>Vendor</th><th>Mode</th><th>Amount (INR)</th></tr></thead>

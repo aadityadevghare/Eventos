@@ -2170,6 +2170,64 @@ body.ds-home-editorial #dsChatbotReportDrawer .text-dark {
     color: var(--op-white) !important;
 }
 
+body.ds-home-editorial #dsChatbotHistoryClose,
+body.ds-home-editorial #dsChatbotReportClose {
+    color: #D4D4CB !important;
+    text-decoration: none;
+}
+
+body.ds-home-editorial #dsChatbotHistoryClose:hover,
+body.ds-home-editorial #dsChatbotReportClose:hover {
+    color: #FFFFFF !important;
+}
+
+body.ds-home-editorial #dsChatbotThreadList .text-muted {
+    color: #B6B6AD !important;
+}
+
+body.ds-home-editorial .ds-chat-thread-item {
+    background: #171721 !important;
+    border: 1px solid rgba(242, 242, 237, 0.14) !important;
+    color: #F2F2ED !important;
+}
+
+body.ds-home-editorial .ds-chat-thread-item:hover {
+    background: #1E1E2B !important;
+    border-color: rgba(217, 34, 42, 0.65) !important;
+    color: #FFFFFF !important;
+}
+
+body.ds-home-editorial .ds-chat-thread-item.active {
+    background: rgba(217, 34, 42, 0.2) !important;
+    border-color: var(--op-red) !important;
+    color: #FFFFFF !important;
+}
+
+body.ds-home-editorial .ds-chat-thread-main,
+body.ds-home-editorial .ds-chat-thread-main > div {
+    color: #F2F2ED !important;
+}
+
+body.ds-home-editorial .ds-chat-thread-ts {
+    color: #B6B6AD !important;
+    opacity: 1 !important;
+}
+
+body.ds-home-editorial .ds-chat-thread-del {
+    color: rgba(242, 242, 237, 0.72) !important;
+}
+
+body.ds-home-editorial .ds-chat-thread-del:hover {
+    color: #ff6b6b !important;
+    background: rgba(217, 34, 42, 0.18) !important;
+}
+
+body.ds-home-editorial .ds-chat-thread-del.is-confirming {
+    color: #FFFFFF !important;
+    background: var(--op-red) !important;
+    border-color: var(--op-red) !important;
+}
+
 body.ds-home-editorial .ds-chat-lang-bar {
     background: #14141D !important;
     border-top-color: rgba(242, 242, 237, 0.1) !important;
@@ -2237,6 +2295,23 @@ body.ds-home-editorial .ds-chat-report-card .btn-outline-primary {
 
 body.ds-home-editorial .ds-chat-report-card .btn-outline-primary:hover {
     background: var(--op-red) !important;
+}
+
+body.ds-home-editorial .ds-chat-table {
+    background: #121219 !important;
+    color: #F2F2ED !important;
+}
+
+body.ds-home-editorial .ds-chat-table th {
+    background: #1A1A26 !important;
+    color: #D4D4CB !important;
+    border-color: rgba(242, 242, 237, 0.16) !important;
+}
+
+body.ds-home-editorial .ds-chat-table td {
+    background: #121219 !important;
+    color: #F2F2ED !important;
+    border-color: rgba(242, 242, 237, 0.14) !important;
 }
 
 /* ============================================================================

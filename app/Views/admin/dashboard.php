@@ -98,7 +98,7 @@
                 <?php else: ?>
                     <?php foreach ($recentAudit as $log): ?>
                         <tr>
-                            <td class="small text-muted text-nowrap"><?= esc($log['created_at']) ?></td>
+                            <td class="small text-muted text-nowrap"><?= format_ist($log['created_at'], 'd M Y, h:i A') ?></td>
                             <td class="small fw-semibold"><?= esc($log['actor_name'] ?? 'System') ?></td>
                             <td><span class="badge bg-light text-dark border"><?= esc($log['role_name'] ?? '—') ?></span></td>
                             <td class="small"><code><?= esc($log['module']) ?></code></td>

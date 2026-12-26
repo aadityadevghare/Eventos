@@ -16,6 +16,8 @@ class AIProviderService
     private string $openaiKey;
     private string $openaiModel;
     private string $aiBaseUrl;
+    private string $ollamaBaseUrl;
+    private string $ollamaModel;
     private int $timeoutSeconds;
     /** @var callable|null */
     private $httpTransport;
@@ -24,6 +26,7 @@ class AIProviderService
     /** @var array<string, string>|null */
     private ?array $dbSettingsCache = null;
     private ?string $lastWorkingGeminiModel = null;
+    private ?bool $ollamaReachableCache = null;
 
     public function __construct(array $config = [], ?callable $httpTransport = null)
     {
@@ -66,6 +69,16 @@ class AIProviderService
             $config['base_url']
             ?? $this->readEnv(['app.aiBaseUrl', 'app_aiBaseUrl', 'OPENAI_BASE_URL'], (string) ($appCfg->aiBaseUrl ?? 'https://api.openai.com/v1'))
         )), '/');
+        $rawOllamaBaseUrl = trim((string) (
+            $config['ollama_base_url']
+            ?? $this->readEnv(['app.ollamaBaseUrl', 'app_ollamaBaseUrl', 'OLLAMA_BASE_URL'], (string) ($appCfg->ollamaBaseUrl ?? 'http://127.0.0.1:11434'))
+        ));
+        $this->ollamaBaseUrl = rtrim($rawOllamaBaseUrl !== '' ? $rawOllamaBaseUrl : 'http://127.0.0.1:11434', '/');
+        $rawOllamaModel = trim((string) (
+            $config['ollama_model']
+            ?? $this->readEnv(['app.ollamaModel', 'app_ollamaModel', 'OLLAMA_MODEL'], (string) ($appCfg->ollamaModel ?? 'gemma3:4b'))
+        ));
+        $this->ollamaModel    = $rawOllamaModel !== '' ? $rawOllamaModel : 'gemma3:4b';
         $this->timeoutSeconds = max(5, (int) ($config['timeout'] ?? $this->readEnv(['app.aiTimeout', 'app_aiTimeout', 'AI_TIMEOUT'], '30')));
         $this->httpTransport  = $httpTransport;
     }
@@ -78,11 +91,17 @@ class AIProviderService
     public function getStatus(): array
     {
         $active = $this->resolveActiveProvider();
+        $model  = match ($active) {
+            'gemini' => $this->geminiModel,
+            'openai' => $this->openaiModel,
+            'ollama' => $this->ollamaModel,
+            default  => '',
+        };
 
         return [
             'configured' => $active !== null,
             'provider'   => $active ?? 'none',
-            'model'      => $active === 'gemini' ? $this->geminiModel : ($active === 'openai' ? $this->openaiModel : ''),
+            'model'      => $model,
         ];
     }
 
@@ -101,8 +120,12 @@ class AIProviderService
             return [
                 'ok'         => false,
                 'error_code' => 'missing_key',
-                'error'      => 'AI Assistant is not configured yet. Please add a valid Gemini (`app.geminiApiKey`) or OpenAI (`app.openaiApiKey`) API key in Super Admin -> Platform Settings or in the server `.env` file, then try again.',
+                'error'      => 'AI Assistant is not configured yet. Please add a valid Gemini (`app.geminiApiKey`), OpenAI (`app.openaiApiKey`), or local Ollama server configuration in Super Admin -> Platform Settings or `.env`, then try again.',
             ];
+        }
+
+        if ($active === 'ollama') {
+            return $this->callOllama($systemPrompt, $messages, $options);
         }
 
         if ($active === 'gemini') {
@@ -110,10 +133,14 @@ class AIProviderService
             if (
                 empty($res['ok'])
                 && $this->provider === 'auto'
-                && $this->openaiKey !== ''
                 && in_array($res['error_code'] ?? '', ['provider_unavailable', 'rate_limited', 'network_error'], true)
             ) {
-                return $this->callOpenAI($systemPrompt, $messages, $options);
+                if ($this->openaiKey !== '') {
+                    return $this->callOpenAI($systemPrompt, $messages, $options);
+                }
+                if ($this->isOllamaReachable()) {
+                    return $this->callOllama($systemPrompt, $messages, $options);
+                }
             }
 
             return $res;
@@ -156,6 +183,10 @@ class AIProviderService
 
     private function resolveActiveProvider(): ?string
     {
+        if ($this->provider === 'ollama') {
+            return $this->ollamaBaseUrl !== '' ? 'ollama' : null;
+        }
+
         if ($this->provider === 'gemini') {
             return $this->geminiKey !== '' ? 'gemini' : null;
         }
@@ -170,8 +201,111 @@ class AIProviderService
         if ($this->openaiKey !== '') {
             return 'openai';
         }
+        if ($this->isOllamaReachable()) {
+            return 'ollama';
+        }
 
         return null;
+    }
+
+    /**
+     * Check quickly whether a local Ollama daemon is listening on the configured host/port.
+     */
+    private function isOllamaReachable(): bool
+    {
+        if ($this->ollamaReachableCache !== null) {
+            return $this->ollamaReachableCache;
+        }
+
+        if ($this->ollamaBaseUrl === '') {
+            return $this->ollamaReachableCache = false;
+        }
+
+        $parts = parse_url($this->ollamaBaseUrl);
+        $host  = (string) ($parts['host'] ?? '');
+        if ($host === '') {
+            return $this->ollamaReachableCache = false;
+        }
+        $port = (int) ($parts['port'] ?? (($parts['scheme'] ?? 'http') === 'https' ? 443 : 11434));
+
+        $sock = @fsockopen($host, $port, $errno, $errstr, 0.25);
+        if (is_resource($sock)) {
+            fclose($sock);
+            return $this->ollamaReachableCache = true;
+        }
+
+        return $this->ollamaReachableCache = false;
+    }
+
+    /**
+     * Execute chat completion against a local or self-hosted Ollama /api/chat endpoint.
+     */
+    private function callOllama(string $systemPrompt, array $messages, array $options): array
+    {
+        $formatted = [];
+        if (trim($systemPrompt) !== '') {
+            $formatted[] = ['role' => 'system', 'content' => $systemPrompt];
+        }
+        foreach ($messages as $m) {
+            $role = ($m['role'] ?? 'user') === 'assistant' ? 'assistant' : 'user';
+            $text = trim((string) ($m['content'] ?? ''));
+            if ($text !== '') {
+                $formatted[] = ['role' => $role, 'content' => $text];
+            }
+        }
+
+        $payload = [
+            'model'      => $this->ollamaModel,
+            'messages'   => $formatted,
+            'stream'     => false,
+            'keep_alive' => '30m',
+            'options'    => [
+                'temperature'    => $options['temperature'] ?? 0.35,
+                'repeat_penalty' => 1.15,
+                'num_predict'    => ! empty($options['max_tokens']) ? min(1100, (int) $options['max_tokens']) : 900,
+            ],
+        ];
+        if (! empty($options['json'])) {
+            $payload['format'] = 'json';
+        }
+
+        $url = $this->ollamaBaseUrl . '/api/chat';
+        $res = $this->httpPostJson($url, $payload, [], max(75, $this->timeoutSeconds));
+        if (empty($res['ok'])) {
+            $errCode = (string) ($res['error_code'] ?? '');
+            $errText = (string) ($res['error'] ?? '');
+            if ($errCode === 'network_error') {
+                if (stripos($errText, 'timed out') !== false || stripos($errText, 'timeout') !== false) {
+                    $res['error_code'] = 'provider_unavailable';
+                    $res['error']      = 'Local Ollama model `' . $this->ollamaModel . '` timed out while preparing the response. Please send your message again now that the model is warm in memory.';
+                } else {
+                    $res['error'] = 'Local Ollama server is not reachable at ' . $this->ollamaBaseUrl
+                        . '. Install and start Ollama (`ollama serve` and `ollama pull ' . $this->ollamaModel
+                        . '`), or switch AI Provider to Gemini in Super Admin -> Platform Settings.';
+                }
+            } elseif (stripos($errText, 'not found') !== false) {
+                $res['error'] = 'Ollama model `' . $this->ollamaModel . '` is not pulled locally yet. Run `ollama pull '
+                    . $this->ollamaModel . '` and try again.';
+            }
+            return $res;
+        }
+
+        $body = $res['json'];
+        $text = (string) ($body['message']['content'] ?? ($body['response'] ?? ''));
+        if (trim($text) === '') {
+            return [
+                'ok'         => false,
+                'error_code' => 'invalid_response',
+                'error'      => 'The local Ollama model returned an empty response.',
+            ];
+        }
+
+        return [
+            'ok'       => true,
+            'content'  => trim($text),
+            'provider' => 'ollama',
+            'model'    => (string) ($body['model'] ?? $this->ollamaModel),
+        ];
     }
 
     private function callGemini(string $systemPrompt, array $messages, array $options): array
@@ -241,10 +375,11 @@ class AIProviderService
                 break;
             }
 
-            // Retry with the next healthy Gemini model if this model is missing, rate-limited, timed out, or unavailable
-            $status = (int) ($res['http_status'] ?? 0);
+            // Retry only on transient provider HTTP statuses (missing model, rate limit, or 5xx);
+            // stop immediately on hard network/DNS failure so the user does not wait through 5 timeouts
+            $status  = (int) ($res['http_status'] ?? 0);
             $errCode = (string) ($res['error_code'] ?? '');
-            if ($errCode !== 'network_error' && ! in_array($status, [404, 429, 500, 502, 503, 504], true)) {
+            if ($errCode === 'network_error' || ! in_array($status, [404, 429, 500, 502, 503, 504], true)) {
                 return $res;
             }
         }
@@ -344,7 +479,7 @@ class AIProviderService
         ];
     }
 
-    private function httpPostJson(string $url, array $payload, array $extraHeaders): array
+    private function httpPostJson(string $url, array $payload, array $extraHeaders, ?int $timeoutOverride = null): array
     {
         $encoded = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         if ($encoded === false) {
@@ -356,9 +491,10 @@ class AIProviderService
         }
 
         $headers = array_merge(['Content-Type: application/json', 'Accept: application/json'], $extraHeaders);
+        $timeout = $timeoutOverride ?? min(12, $this->timeoutSeconds);
 
         if ($this->httpTransport !== null) {
-            $transportResult = ($this->httpTransport)($url, $encoded, $headers, $this->timeoutSeconds);
+            $transportResult = ($this->httpTransport)($url, $encoded, $headers, $timeout);
             $status          = (int) ($transportResult['status'] ?? 0);
             $rawBody         = (string) ($transportResult['body'] ?? '');
             $err             = (string) ($transportResult['error'] ?? '');
@@ -373,7 +509,10 @@ class AIProviderService
 
             $decoded = json_decode($rawBody, true);
             if ($status >= 400) {
-                $msg = is_array($decoded) ? (string) ($decoded['error']['message'] ?? $rawBody) : $rawBody;
+                $errField = is_array($decoded) ? ($decoded['error'] ?? null) : null;
+                $msg      = is_array($errField)
+                    ? (string) ($errField['message'] ?? $rawBody)
+                    : (is_string($errField) && $errField !== '' ? $errField : $rawBody);
                 return $this->mapHttpError($status, $msg, 'AI');
             }
             if (! is_array($decoded)) {
@@ -397,19 +536,57 @@ class AIProviderService
 
         $ch = curl_init($url);
         curl_setopt_array($ch, [
-            CURLOPT_POST           => true,
-            CURLOPT_POSTFIELDS     => $encoded,
-            CURLOPT_HTTPHEADER     => $headers,
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => min(8, $this->timeoutSeconds),
-            CURLOPT_CONNECTTIMEOUT => 4,
-            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_POST              => true,
+            CURLOPT_POSTFIELDS        => $encoded,
+            CURLOPT_HTTPHEADER        => $headers,
+            CURLOPT_RETURNTRANSFER    => true,
+            CURLOPT_TIMEOUT           => $timeout,
+            CURLOPT_CONNECTTIMEOUT    => 5,
+            CURLOPT_SSL_VERIFYPEER    => true,
+            CURLOPT_IPRESOLVE         => CURL_IPRESOLVE_V4,
+            CURLOPT_DNS_CACHE_TIMEOUT => 0,
         ]);
 
         $rawBody = curl_exec($ch);
         $curlErr = curl_error($ch);
         $status  = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);
+
+        // Fallback if a long-lived PHP server process has a stale macOS/XAMPP DNS resolver fd
+        if (($rawBody === false || $curlErr !== '') && (stripos($curlErr, 'resolve') !== false || stripos((string) $curlErr, 'name lookup') !== false)) {
+            $parts = parse_url($url);
+            $host  = $parts['host'] ?? '';
+            if ($host !== '') {
+                $ip = '';
+                $recs = @dns_get_record($host, DNS_A);
+                if (is_array($recs) && ! empty($recs[0]['ip'])) {
+                    $ip = (string) $recs[0]['ip'];
+                } else {
+                    $resolved = @gethostbyname($host);
+                    if ($resolved !== $host && filter_var($resolved, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+                        $ip = $resolved;
+                    }
+                }
+                if ($ip !== '') {
+                    $port = (int) ($parts['port'] ?? (($parts['scheme'] ?? 'https') === 'https' ? 443 : 80));
+                    $ch2  = curl_init($url);
+                    curl_setopt_array($ch2, [
+                        CURLOPT_POST           => true,
+                        CURLOPT_POSTFIELDS     => $encoded,
+                        CURLOPT_HTTPHEADER     => $headers,
+                        CURLOPT_RETURNTRANSFER => true,
+                        CURLOPT_TIMEOUT        => $timeout,
+                        CURLOPT_CONNECTTIMEOUT => 5,
+                        CURLOPT_SSL_VERIFYPEER => true,
+                        CURLOPT_RESOLVE        => ["{$host}:{$port}:{$ip}"],
+                    ]);
+                    $rawBody = curl_exec($ch2);
+                    $curlErr = curl_error($ch2);
+                    $status  = (int) curl_getinfo($ch2, CURLINFO_HTTP_CODE);
+                    curl_close($ch2);
+                }
+            }
+        }
 
         if ($rawBody === false || $curlErr !== '') {
             return [
@@ -421,7 +598,10 @@ class AIProviderService
 
         $decoded = json_decode((string) $rawBody, true);
         if ($status >= 400) {
-            $msg = is_array($decoded) ? (string) ($decoded['error']['message'] ?? $rawBody) : (string) $rawBody;
+            $errField = is_array($decoded) ? ($decoded['error'] ?? null) : null;
+            $msg      = is_array($errField)
+                ? (string) ($errField['message'] ?? $rawBody)
+                : (is_string($errField) && $errField !== '' ? $errField : (string) $rawBody);
             return $this->mapHttpError($status, $msg, 'AI');
         }
 
@@ -531,9 +711,15 @@ class AIProviderService
             'app.geminiModel'  => 'gemini_model',
             'app_geminiModel'  => 'gemini_model',
             'GEMINI_MODEL'     => 'gemini_model',
-            'app.openaiApiKey' => 'openai_api_key',
-            'app_openaiApiKey' => 'openai_api_key',
-            'OPENAI_API_KEY'   => 'openai_api_key',
+            'app.openaiApiKey'  => 'openai_api_key',
+            'app_openaiApiKey'  => 'openai_api_key',
+            'OPENAI_API_KEY'    => 'openai_api_key',
+            'app.ollamaBaseUrl' => 'ollama_base_url',
+            'app_ollamaBaseUrl' => 'ollama_base_url',
+            'OLLAMA_BASE_URL'   => 'ollama_base_url',
+            'app.ollamaModel'   => 'ollama_model',
+            'app_ollamaModel'   => 'ollama_model',
+            'OLLAMA_MODEL'      => 'ollama_model',
         ];
         foreach ($keys as $key) {
             $dbKey = $keyToCol[$key] ?? null;
@@ -561,7 +747,7 @@ class AIProviderService
                 return $this->dbSettingsCache;
             }
             $rows = $db->table('system_settings')
-                ->whereIn('setting_key', ['ai_provider', 'gemini_api_key', 'gemini_model', 'openai_api_key'])
+                ->whereIn('setting_key', ['ai_provider', 'gemini_api_key', 'gemini_model', 'openai_api_key', 'ollama_base_url', 'ollama_model'])
                 ->get()
                 ->getResultArray();
             foreach ($rows as $row) {
@@ -635,7 +821,7 @@ class AIProviderService
                 'Authorization: Bearer ' . $this->openaiKey,
             ]);
             if (! empty($res['ok'])) {
-                $decoded = json_decode((string) ($res['raw_body'] ?? ''), true);
+                $decoded = is_array($res['json'] ?? null) ? $res['json'] : [];
                 $b64     = $decoded['data'][0]['b64_json'] ?? '';
                 if ($b64 !== '') {
                     return ['ok' => true, 'image_url' => 'data:image/png;base64,' . $b64, 'provider' => 'openai'];
@@ -656,7 +842,7 @@ class AIProviderService
             ];
             $res = $this->httpPostJson($url, $payload, []);
             if (! empty($res['ok'])) {
-                $decoded = json_decode((string) ($res['raw_body'] ?? ''), true);
+                $decoded = is_array($res['json'] ?? null) ? $res['json'] : [];
                 $b64     = $decoded['predictions'][0]['bytesBase64Encoded'] ?? '';
                 if ($b64 !== '') {
                     return ['ok' => true, 'image_url' => 'data:image/png;base64,' . $b64, 'provider' => 'gemini'];

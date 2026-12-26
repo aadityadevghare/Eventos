@@ -122,22 +122,46 @@ if (! function_exists('format_money')) {
     }
 }
 
+if (! function_exists('format_ist')) {
+    function format_ist(?string $datetime, string $format = 'd M Y, h:i:s A', bool $withZoneSuffix = true): string
+    {
+        if (! $datetime || trim($datetime) === '' || str_starts_with($datetime, '0000-00-00')) {
+            return '—';
+        }
+        try {
+            $tz = new \DateTimeZone('Asia/Kolkata');
+            $dt = new \DateTimeImmutable($datetime, $tz);
+            return $dt->format($format) . ($withZoneSuffix ? ' IST' : '');
+        } catch (\Throwable $e) {
+            $ts = strtotime($datetime);
+            return $ts ? (date($format, $ts) . ($withZoneSuffix ? ' IST' : '')) : esc($datetime);
+        }
+    }
+}
+
 if (! function_exists('time_ago')) {
     function time_ago(?string $datetime): string
     {
         if (! $datetime) {
             return '—';
         }
-        $diff = time() - strtotime($datetime);
-        if ($diff < 60) {
-            return 'Just now';
+        try {
+            $tz   = new \DateTimeZone('Asia/Kolkata');
+            $dt   = new \DateTimeImmutable($datetime, $tz);
+            $now  = new \DateTimeImmutable('now', $tz);
+            $diff = $now->getTimestamp() - $dt->getTimestamp();
+            if ($diff < 60) {
+                return 'Just now';
+            }
+            if ($diff < 3600) {
+                return floor($diff / 60) . 'm ago';
+            }
+            if ($diff < 86400) {
+                return floor($diff / 3600) . 'h ago';
+            }
+            return $dt->format('d M Y, h:i A');
+        } catch (\Throwable $e) {
+            return '—';
         }
-        if ($diff < 3600) {
-            return floor($diff / 60) . 'm ago';
-        }
-        if ($diff < 86400) {
-            return floor($diff / 3600) . 'h ago';
-        }
-        return date('d M Y', strtotime($datetime));
     }
 }

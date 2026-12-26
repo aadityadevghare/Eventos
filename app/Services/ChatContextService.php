@@ -105,8 +105,18 @@ class ChatContextService
     {
         $messages = [];
         foreach ($recentTurns as $turn) {
-            $u = trim((string) ($turn['user_message'] ?? ''));
-            $b = trim((string) ($turn['bot_reply'] ?? ''));
+            $u     = trim((string) ($turn['user_message'] ?? ''));
+            $b     = trim((string) ($turn['bot_reply'] ?? ''));
+            $rType = (string) ($turn['response_type'] ?? 'text');
+
+            // Never carry stale error messages or false permission boilerplate forward as few-shot history
+            if (
+                $rType === 'error'
+                || preg_match('/^(Access restricted:|Only College President, Teacher \/ Coordinator|Unable to (reach|connect)|The AI provider)/iu', $b)
+            ) {
+                continue;
+            }
+
             if ($u !== '') {
                 $messages[] = ['role' => 'user', 'content' => $u];
             }

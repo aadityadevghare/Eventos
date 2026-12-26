@@ -19,8 +19,12 @@
                         <label class="form-label small fw-semibold">Evaluation Round *</label>
                         <select name="round_id" id="subRoundSel" class="form-select form-select-sm" required>
                             <?php foreach ($rounds as $rd): ?>
+                                <?php
+                                $dueStr = $rd['submission_deadline'] ? format_ist($rd['submission_deadline'], 'd M Y, h:i A') : 'Open';
+                                $isPast = ! empty($rd['submission_deadline']) && strtotime((string) $rd['submission_deadline']) < time();
+                                ?>
                                 <option value="<?= (int) $rd['id'] ?>" data-event="<?= (int) $rd['event_id'] ?>">
-                                    <?= esc($rd['event_title']) ?> — <?= esc($rd['round_name']) ?> (Due: <?= $rd['submission_deadline'] ? date('d M H:i', strtotime($rd['submission_deadline'])) : 'Open' ?>)
+                                    <?= esc($rd['event_title']) ?> — <?= esc($rd['round_name']) ?> (Due: <?= esc($dueStr) ?><?= $isPast ? ' - Closed' : '' ?>)
                                 </option>
                             <?php endforeach; ?>
                         </select>
@@ -87,7 +91,7 @@
                             <div class="mt-2 pt-2 border-top small">
                                 <strong class="text-muted">Version Log:</strong>
                                 <?php foreach ($vers as $v): ?>
-                                    <div class="text-muted">v<?= (int) $v['version_number'] ?> &middot; <?= esc($v['created_at']) ?> — <?= esc($v['change_notes']) ?></div>
+                                    <div class="text-muted">v<?= (int) $v['version_number'] ?> &middot; <?= format_ist($v['created_at'], 'd M Y, h:i A') ?> — <?= esc($v['change_notes']) ?></div>
                                 <?php endforeach; ?>
                             </div>
                         <?php endif; ?>

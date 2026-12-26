@@ -105,4 +105,20 @@ class ChatConversationModel extends Model
     {
         return (int) $this->db->table($this->table)->countAllResults();
     }
+
+    public function deleteOwnedThread(string $threadUid, ?int $userId, string $sessionToken): bool
+    {
+        $owned = $this->findOwnedThread($threadUid, $userId, $sessionToken);
+        if (! $owned) {
+            return false;
+        }
+
+        $threadId = (int) $owned['id'];
+        $this->db->transStart();
+        $this->db->table('chatbot_conversations')->where('thread_id', $threadId)->delete();
+        $this->db->table($this->table)->where('id', $threadId)->delete();
+        $this->db->transComplete();
+
+        return $this->db->transStatus();
+    }
 }

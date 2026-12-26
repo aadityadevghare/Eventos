@@ -19,7 +19,7 @@
             <tbody>
                 <?php foreach ($logs as $l): ?>
                     <tr>
-                        <td class="small text-muted text-nowrap"><?= esc($l['created_at']) ?></td>
+                        <td class="small text-muted text-nowrap"><?= format_ist($l['created_at']) ?></td>
                         <td class="small fw-semibold"><?= esc($l['actor_name'] ?? 'System') ?></td>
                         <td><span class="badge bg-light text-dark border"><?= esc($l['role_name'] ?? '—') ?></span></td>
                         <td class="small"><code><?= esc($l['module']) ?></code></td>
@@ -41,7 +41,7 @@
             <tbody>
                 <?php foreach ($loginLogs as $ll): ?>
                     <tr>
-                        <td class="small text-muted"><?= esc($ll['created_at']) ?></td>
+                        <td class="small text-muted text-nowrap"><?= format_ist($ll['created_at']) ?></td>
                         <td class="small fw-semibold"><?= esc($ll['email_or_username']) ?></td>
                         <td><?= status_badge($ll['status']) ?></td>
                         <td class="small text-muted"><?= esc($ll['failure_reason'] ?? '—') ?></td>

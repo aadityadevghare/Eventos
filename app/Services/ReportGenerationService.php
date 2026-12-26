@@ -629,7 +629,7 @@ class ReportGenerationService
 
         return '<div class="ds-ai-report">'
             . '<div class="rpt-header">'
-            . '<div class="rpt-brand">Drishya EventOS — Platform Report</div>'
+            . '<div class="rpt-brand">OUTPLAY — Platform Report</div>'
             . '<h3 class="rpt-title">' . esc($title) . '</h3>'
             . '<div class="rpt-meta">Generated on ' . date('d M Y, h:i A') . '</div>'
             . '</div>'

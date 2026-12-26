@@ -55,7 +55,7 @@
                             <td class="fw-semibold">
                                 <?= esc($a['project_title']) ?>
                                 <?php if (! empty($a['draft_saved_at']) && $st === 'in_progress'): ?>
-                                    <div class="text-muted" style="font-size:0.72rem;">Draft saved: <?= esc($a['draft_saved_at']) ?></div>
+                                    <div class="text-muted" style="font-size:0.72rem;">Draft saved: <?= format_ist($a['draft_saved_at'], 'd M Y, h:i A') ?></div>
                                 <?php endif; ?>
                             </td>
                             <td class="small">

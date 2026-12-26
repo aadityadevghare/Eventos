@@ -119,7 +119,7 @@ $studioPrompts = [
                         <div class="list-group-item px-0 d-flex justify-content-between align-items-center gap-2">
                             <div class="overflow-hidden">
                                 <div class="fw-semibold small text-truncate"><?= esc($rep['report_title'] ?: $rep['user_message']) ?></div>
-                                <div class="text-muted" style="font-size:0.72rem;"><?= esc(date('M d, H:i', strtotime((string) $rep['created_at']))) ?></div>
+                                <div class="text-muted" style="font-size:0.72rem;"><?= format_ist((string) $rep['created_at'], 'd M, h:i A') ?></div>
                             </div>
                             <a href="<?= base_url('chatbot/report/pdf/' . (int) $rep['id']) ?>" target="_blank" class="btn btn-sm btn-outline-primary flex-shrink-0">
                                 <i class="bi bi-file-earmark-pdf"></i> PDF
@@ -135,7 +135,7 @@ $studioPrompts = [
         <div class="ds-card p-4 d-flex flex-column" style="min-height:560px;">
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 pb-3 border-bottom mb-3">
                 <div>
-                    <h5 class="fw-bold mb-0">Drishya AI Command Workspace</h5>
+                    <h5 class="fw-bold mb-0">OUTPLAY AI Command Workspace</h5>
                     <div class="small text-muted">Ask natural-language analytics questions, run database queries safely, or export printable executive reports</div>
                 </div>
                 <div class="d-flex gap-2">
@@ -158,7 +158,7 @@ $studioPrompts = [
             </div>
 
             <form id="studioChatForm" class="d-flex gap-2 pt-2 border-top">
-                <input type="text" id="studioChatInput" class="form-control" placeholder="Ask Drishya AI anything about events, students, evaluations, or reports..." autocomplete="off" required>
+                <input type="text" id="studioChatInput" class="form-control" placeholder="Ask OUTPLAY AI anything about events, students, evaluations, or reports..." autocomplete="off" required>
                 <button type="submit" id="studioChatSend" class="btn btn-primary px-4">
                     <i class="bi bi-send-fill me-1"></i> Ask AI
                 </button>
@@ -254,7 +254,7 @@ $studioPrompts = [
 
         sendBtn.disabled = true;
         try {
-            const body = new URLSearchParams({ message: clean, thread_uid: activeThreadUid });
+            const body = new URLSearchParams({ message: clean, thread_uid: activeThreadUid, lang: 'auto' });
             const res  = await fetch(baseUrl + 'chatbot/ask', {
                 method: 'POST',
                 headers: {
@@ -287,6 +287,43 @@ $studioPrompts = [
             }
             content += '</div>';
             loader.innerHTML = content;
+
+            const studioImages = Array.isArray(data.images) && data.images.length > 0
+                ? data.images
+                : (data.image_url ? [{ title: 'Generated Visual', url: data.image_url, format: 'png' }] : []);
+            if (studioImages.length > 0 && loader.firstElementChild) {
+                const imgRow = document.createElement('div');
+                imgRow.className = 'row g-2 mt-2';
+                studioImages.forEach((item, idx) => {
+                    if (!item || !item.url) return;
+                    const col = document.createElement('div');
+                    col.className = studioImages.length === 1 ? 'col-12 col-md-8' : 'col-12 col-md-4';
+                    const card = document.createElement('div');
+                    card.className = 'border rounded-3 p-2 bg-light';
+                    const img = document.createElement('img');
+                    img.src = item.url;
+                    img.alt = item.title || `Generated image ${idx + 1}`;
+                    img.className = 'img-fluid rounded mb-2 w-100';
+                    card.appendChild(img);
+                    const cap = document.createElement('div');
+                    cap.className = 'd-flex justify-content-between align-items-center gap-2';
+                    const ttl = document.createElement('span');
+                    ttl.className = 'small fw-semibold text-dark text-truncate';
+                    ttl.textContent = item.title || `Design ${idx + 1}`;
+                    const dl = document.createElement('a');
+                    dl.href = item.url;
+                    dl.download = `outplay-design-${idx + 1}.${item.format === 'svg' ? 'svg' : 'png'}`;
+                    dl.className = 'btn btn-xs btn-outline-primary py-0 px-2';
+                    dl.textContent = 'Download';
+                    cap.appendChild(ttl);
+                    cap.appendChild(dl);
+                    card.appendChild(cap);
+                    col.appendChild(card);
+                    imgRow.appendChild(col);
+                });
+                loader.firstElementChild.appendChild(imgRow);
+            }
+
             outputEl.scrollTop = outputEl.scrollHeight;
         } catch (err) {
             loader.innerHTML = '<div class="alert alert-danger small mb-3">Network error while contacting AI Assistant.</div>';
@@ -321,7 +358,7 @@ $studioPrompts = [
         if (!lastReportHtml) return;
         const w = window.open('', '_blank', 'width=960,height=720');
         if (!w) return;
-        w.document.write('<!DOCTYPE html><html><head><title>Drishya AI Report</title><link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"><style>body{padding:24px;font-family:Inter,sans-serif;} .rpt-table{width:100%;border-collapse:collapse;} .rpt-table th,.rpt-table td{border:1px solid #cbd5e1;padding:6px 8px;}</style></head><body>' + lastReportHtml + '</body></html>');
+        w.document.write('<!DOCTYPE html><html><head><title>OUTPLAY AI Report</title><link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"><style>body{padding:24px;font-family:Inter,sans-serif;} .rpt-table{width:100%;border-collapse:collapse;} .rpt-table th,.rpt-table td{border:1px solid #cbd5e1;padding:6px 8px;}</style></head><body>' + lastReportHtml + '</body></html>');
         w.document.close();
         w.focus();
         setTimeout(() => w.print(), 300);

@@ -38,6 +38,6 @@ class SetupPlatform extends BaseCommand
         $this->call('migrate');
         $this->call('db:seed', ['DatabaseSeeder']);
 
-        CLI::write('Drishya EventOS setup complete!', 'green');
+        CLI::write('OUTPLAY platform setup complete!', 'green');
     }
 }

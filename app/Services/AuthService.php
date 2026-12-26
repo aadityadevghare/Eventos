@@ -13,6 +13,10 @@ class AuthService
     public function __construct(?BaseConnection $db = null)
     {
         $this->db    = $db ?? Database::connect();
+        try {
+            $this->db->query("SET time_zone = '+05:30'");
+        } catch (\Throwable $e) {
+        }
         $this->audit = new AuditService($this->db);
     }
 

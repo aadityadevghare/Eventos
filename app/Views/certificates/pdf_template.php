@@ -42,7 +42,7 @@ $bodyTxt = strtr($bodyTpl, [
 <body>
 <div class="frame">
     <div class="inner-border" style="text-align:center;">
-        <div class="brand">Drishya Solutions &middot; EventOS Official Credential</div>
+        <div class="brand">OUTPLAY &middot; Official Credential</div>
         <div class="header"><?= esc($template['header_text'] ?? 'CERTIFICATE OF ACHIEVEMENT') ?></div>
         <div class="sub"><?= esc(ucwords(str_replace('_', ' ', $cert['category']))) ?> &mdash; <?= esc($cert['event_name']) ?></div>
 

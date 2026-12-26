@@ -47,14 +47,14 @@ $serverTtsAvailable = trim((string) env('app.openaiApiKey', env('OPENAI_API_KEY'
     <i class="bi bi-chat-dots-fill"></i>
 </button>
 
-<div id="dsChatbotPanel" class="ds-chatbot-panel" role="dialog" aria-label="<?= esc($brandAssistantName ?? 'Drishya Event Assistant') ?>" data-server-tts="<?= $serverTtsAvailable ? '1' : '0' ?>">
+<div id="dsChatbotPanel" class="ds-chatbot-panel" role="dialog" aria-label="<?= esc($brandAssistantName ?? 'OUTPLAY AI Assistant') ?>" data-server-tts="<?= $serverTtsAvailable ? '1' : '0' ?>">
     <div class="ds-chatbot-header p-3 text-white d-flex align-items-center justify-content-between" style="background: linear-gradient(135deg, #101016 0%, #6D28D9 100%);">
         <div class="d-flex align-items-center gap-2 overflow-hidden">
             <div class="ds-chatbot-avatar rounded-circle bg-white bg-opacity-25 d-flex align-items-center justify-content-center flex-shrink-0" style="width:34px;height:34px;">
                 <i class="bi bi-robot"></i>
             </div>
             <div class="overflow-hidden">
-                <div class="fw-semibold small text-truncate"><?= esc($brandAssistantName ?? 'Drishya AI Assistant') ?></div>
+                <div class="fw-semibold small text-truncate"><?= esc($brandAssistantName ?? 'OUTPLAY AI Assistant') ?></div>
                 <div id="dsChatbotSubtitle" class="text-white-50 text-truncate" style="font-size:0.72rem;"><?= esc($chatRoleLabel) ?> Mode</div>
             </div>
         </div>

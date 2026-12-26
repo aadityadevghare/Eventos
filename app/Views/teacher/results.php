@@ -146,7 +146,7 @@
                         <?php else: ?>
                             <?php foreach ($changeLogs as $cl): ?>
                                 <tr>
-                                    <td class="small text-muted text-nowrap"><?= esc($cl['created_at']) ?></td>
+                                    <td class="small text-muted text-nowrap"><?= format_ist($cl['created_at']) ?></td>
                                     <td class="small fw-semibold"><?= esc($cl['actor_name']) ?></td>
                                     <td><span class="badge bg-light text-dark border"><?= esc($cl['change_type']) ?></span></td>
                                     <td class="small"><?= esc($cl['reason']) ?></td>

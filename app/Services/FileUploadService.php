@@ -107,6 +107,28 @@ class FileUploadService
         $file->move($targetDir, $newName);
         $relPath = 'uploads/' . $safeDir . '/' . $newName;
 
+        // Mirror public uploads across ROOTPATH/uploads and ROOTPATH/public/uploads so both
+        // XAMPP root docroot and `php spark serve` (public/) serve uploaded banners/labs cleanly.
+        if (defined('ROOTPATH')) {
+            $primaryFile  = rtrim($targetDir, '/') . '/' . $newName;
+            $altBases     = [
+                rtrim(ROOTPATH, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'uploads',
+                rtrim(ROOTPATH, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . 'uploads',
+            ];
+            foreach ($altBases as $altBase) {
+                $altDir = $altBase . DIRECTORY_SEPARATOR . $safeDir;
+                $altFile = $altDir . DIRECTORY_SEPARATOR . $newName;
+                if (realpath($altBase) !== realpath(FCPATH . 'uploads')) {
+                    if (! is_dir($altDir)) {
+                        @mkdir($altDir, 0775, true);
+                    }
+                    if (is_dir($altDir) && ! is_file($altFile)) {
+                        @copy($primaryFile, $altFile);
+                    }
+                }
+            }
+        }
+
         $this->db->table('file_upload_records')->insert([
             'user_id'       => $userId ?? (session()->get('auth_user_id') ? (int) session()->get('auth_user_id') : null),
             'module'        => $safeDir,

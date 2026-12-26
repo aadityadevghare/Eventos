@@ -211,7 +211,7 @@
                         <td class="small"><?= esc($ar['college_name']) ?></td>
                         <td class="small"><?= esc($ar['team_name'] ?? 'Individual') ?></td>
                         <td><span class="badge bg-light text-dark border"><?= esc($ar['verification_method']) ?></span></td>
-                        <td class="small text-muted"><?= esc($ar['checked_in_at']) ?></td>
+                        <td class="small text-muted text-nowrap"><?= format_ist($ar['checked_in_at']) ?></td>
                     </tr>
                 <?php endforeach; ?>
             </tbody>
@@ -248,7 +248,7 @@
                     <tbody>
                         <?php foreach ($auditSummary as $au): ?>
                             <tr>
-                                <td class="small text-muted"><?= esc($au['created_at']) ?></td>
+                                <td class="small text-muted text-nowrap"><?= format_ist($au['created_at']) ?></td>
                                 <td class="small fw-semibold"><?= esc($au['actor_name']) ?></td>
                                 <td><span class="badge bg-light text-dark border"><?= esc($au['change_type']) ?></span></td>
                                 <td class="small"><?= esc($au['reason']) ?></td>

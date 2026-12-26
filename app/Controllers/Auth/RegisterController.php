@@ -25,7 +25,7 @@ class RegisterController extends BaseController
         }
 
         return view('layouts/public', [
-            'pageTitle'   => 'Participant Registration — Drishya EventOS',
+            'pageTitle'   => 'Participant Registration — OUTPLAY',
             'pageContent' => view('auth/register', [
                 'colleges'       => $colleges,
                 'googleClientId' => trim((string) env('app.googleClientId', '')),

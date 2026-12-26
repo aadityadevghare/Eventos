@@ -125,7 +125,7 @@
                         <td><span class="badge bg-danger-subtle text-danger"><?= esc($fl['flag_type']) ?></span></td>
                         <td><span class="badge bg-warning-subtle text-warning-emphasis"><?= esc($fl['severity']) ?></span></td>
                         <td class="small"><?= esc($fl['description']) ?></td>
-                        <td class="small text-muted"><?= esc($fl['created_at']) ?></td>
+                        <td class="small text-muted text-nowrap"><?= format_ist($fl['created_at']) ?></td>
                     </tr>
                 <?php endforeach; ?>
             </tbody>

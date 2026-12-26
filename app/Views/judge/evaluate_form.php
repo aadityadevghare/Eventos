@@ -114,7 +114,7 @@ $isStarred = (int) ($assignment['is_shortlisted'] ?? 0) === 1;
             </div>
             <div id="copilotStatusMsg" class="small text-muted mb-2">
                 <?php if ($copilotData && ! empty($assignment['ai_generated_at'])): ?>
-                    Last analyzed: <?= esc($assignment['ai_generated_at']) ?> (<?= esc($copilotData['generated_with'] ?? 'Gemini') ?>)
+                    Last analyzed: <?= format_ist($assignment['ai_generated_at'], 'd M Y, h:i A') ?> (<?= esc($copilotData['generated_with'] ?? 'Gemini') ?>)
                 <?php else: ?>
                     Click <strong>Analyze Project</strong> to generate an anonymized summary, technical risk audit, Q&amp;A questions, and rubric score ranges.
                 <?php endif; ?>
@@ -132,7 +132,7 @@ $isStarred = (int) ($assignment['is_shortlisted'] ?? 0) === 1;
                 <div>
                     <h5 class="fw-bold mb-0">Interactive Rubric Evaluation</h5>
                     <?php if (! empty($assignment['draft_saved_at']) && ! $isLocked): ?>
-                        <div class="small text-muted">Last draft saved: <?= esc($assignment['draft_saved_at']) ?></div>
+                        <div class="small text-muted">Last draft saved: <?= format_ist($assignment['draft_saved_at'], 'd M Y, h:i A') ?></div>
                     <?php endif; ?>
                 </div>
                 <?php if ($isRecused): ?>

@@ -98,7 +98,7 @@ class SubmissionController extends BaseController
                 $this->submissionModel->lockLateAttempt((int) $existing['id'], $userId, $now);
             }
             $this->audit->log('submission.late_blocked', 'submissions', "Blocked post-deadline submission attempt for round {$roundId}", 'event_rounds', $roundId);
-            return redirect()->back()->with('error', 'Submission deadline (' . $round['submission_deadline'] . ') has passed. Editing is locked; contact an administrator to reopen.');
+            return redirect()->back()->with('error', 'Submission deadline (' . format_ist($round['submission_deadline'], 'd M Y, h:i A') . ') has passed. Ask your coordinator or College President to extend the round deadline or reopen your submission.');
         }
 
         if ($existing && (int) $existing['is_locked'] === 1 && ! $isReopened) {

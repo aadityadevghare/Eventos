@@ -11,12 +11,12 @@ $isActive  = static fn (string $prefix): string => str_starts_with($uriPath, tri
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="<?= csrf_hash() ?>">
     <meta name="base-url" content="<?= base_url() ?>">
-    <title><?= esc($pageTitle ?? 'Dashboard') ?> — Drishya EventOS</title>
+    <title><?= esc($pageTitle ?? 'Dashboard') ?> — OUTPLAY</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
-    <link href="<?= base_url('assets/css/app.css') ?>" rel="stylesheet">
+    <link href="<?= base_url('assets/css/app.css?v=7') ?>" rel="stylesheet">
     <?= $extraHead ?? '' ?>
 </head>
 <body>
@@ -25,9 +25,9 @@ $isActive  = static fn (string $prefix): string => str_starts_with($uriPath, tri
 <div class="ds-wrapper">
     <aside id="dsSidebar" class="ds-sidebar">
         <a href="<?= base_url('/') ?>" class="ds-brand">
-            <div class="ds-brand-mark">D</div>
+            <div class="ds-brand-mark">O</div>
             <div class="overflow-hidden">
-                <div class="fw-bold lh-sm text-truncate">Drishya EventOS</div>
+                <div class="fw-bold lh-sm text-truncate">OUTPLAY</div>
                 <div class="text-white-50 text-truncate" style="font-size:0.7rem;">Hackathon & Event Suite</div>
             </div>
         </a>
@@ -225,7 +225,7 @@ $isActive  = static fn (string $prefix): string => str_starts_with($uriPath, tri
         </main>
 
         <footer class="px-4 py-3 border-top bg-white text-muted small d-flex flex-wrap justify-content-between gap-2">
-            <span><strong>Drishya Solutions</strong> — Event Management, Hackathon Evaluation & Automation Platform</span>
+            <span><strong>OUTPLAY</strong> — Event Management, Hackathon Evaluation & Automation Platform</span>
             <span>CodeIgniter 4 + MySQL | Role: <?= esc($user['role_display'] ?? 'User') ?></span>
         </footer>
     </div>
@@ -237,7 +237,7 @@ $isActive  = static fn (string $prefix): string => str_starts_with($uriPath, tri
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
-<script src="<?= base_url('assets/js/app.js') ?>"></script>
+<script src="<?= base_url('assets/js/app.js?v=6') ?>"></script>
 <?= $extraScripts ?? '' ?>
 </body>
 </html>

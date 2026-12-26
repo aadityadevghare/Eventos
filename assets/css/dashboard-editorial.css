@@ -624,6 +624,61 @@ body.ds-app-editorial .ds-chat-image-card {
     color: var(--op-white) !important;
 }
 
+body.ds-app-editorial .ds-chat-thread-item:hover {
+    background: #1E1E2B !important;
+    border-color: rgba(217, 34, 42, 0.65) !important;
+    color: #FFFFFF !important;
+}
+
+body.ds-app-editorial .ds-chat-thread-item.active {
+    background: rgba(217, 34, 42, 0.2) !important;
+    border-color: var(--op-red) !important;
+    color: #FFFFFF !important;
+}
+
+body.ds-app-editorial .ds-chat-thread-main,
+body.ds-app-editorial .ds-chat-thread-main > div {
+    color: #F2F2ED !important;
+}
+
+body.ds-app-editorial .ds-chat-thread-ts {
+    color: #B6B6AD !important;
+    opacity: 1 !important;
+}
+
+body.ds-app-editorial #dsChatbotHistoryDrawer > div:first-child {
+    background: #121219 !important;
+    border-color: var(--ed-border) !important;
+}
+
+body.ds-app-editorial #dsChatbotHistoryDrawer .text-dark {
+    color: var(--op-white) !important;
+}
+
+body.ds-app-editorial #dsChatbotHistoryClose {
+    color: #D4D4CB !important;
+    text-decoration: none;
+}
+
+body.ds-app-editorial #dsChatbotHistoryClose:hover {
+    color: #FFFFFF !important;
+}
+
+body.ds-app-editorial .ds-chat-thread-del {
+    color: rgba(242, 242, 237, 0.68);
+}
+
+body.ds-app-editorial .ds-chat-thread-del:hover {
+    color: #ff6b6b;
+    background: rgba(217, 34, 42, 0.16);
+}
+
+body.ds-app-editorial .ds-chat-thread-del.is-confirming {
+    color: var(--op-white);
+    background: var(--op-red);
+    border-color: var(--op-red);
+}
+
 body.ds-app-editorial .ds-chat-bubble.user {
     background: var(--op-red) !important;
     color: var(--op-white) !important;
@@ -656,6 +711,11 @@ body.ds-app-editorial .ds-chat-speak-btn.is-speaking {
 body.ds-app-editorial #dsChatbotForm {
     background: var(--ed-card) !important;
     border-top-color: var(--ed-border) !important;
+}
+
+body.ds-app-editorial .ds-chat-table {
+    background: #121219 !important;
+    color: #F2F2ED !important;
 }
 
 body.ds-app-editorial .ds-chat-table th {

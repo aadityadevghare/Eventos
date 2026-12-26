@@ -88,6 +88,18 @@ document.addEventListener('DOMContentLoaded', () => {
     let speechVoices = [];
     const initialMessagesMarkup = chatMessages ? chatMessages.innerHTML : '';
 
+    if (chatLangSelect) {
+        try {
+            const savedLang = localStorage.getItem('outplay_chat_lang');
+            if (savedLang && [...chatLangSelect.options].some((o) => o.value === savedLang)) {
+                chatLangSelect.value = savedLang;
+            }
+            chatLangSelect.addEventListener('change', () => {
+                try { localStorage.setItem('outplay_chat_lang', chatLangSelect.value); } catch (_) {}
+            });
+        } catch (_) {}
+    }
+
     // =========================================================================
     // MULTILINGUAL TEXT-TO-SPEECH (PLAY / LISTEN) & SPEECH-TO-TEXT (MIC)
     // =========================================================================
@@ -649,10 +661,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 let meta = {};
                 try { meta = m.meta_json ? JSON.parse(m.meta_json) : {}; } catch (_) {}
                 const grounded = ['database', 'hybrid', 'report'].includes(meta.mode || '');
+                const images   = Array.isArray(meta.images) ? meta.images : [];
                 appendChatBubble(m.bot_reply, 'bot', {
                     messageId: m.id,
                     reportTitle: m.report_title,
                     reportHtml: m.report_html,
+                    imageUrl: meta.image_url || null,
+                    images: images,
+                    promptText: (images.length > 0 || meta.image_url) ? (m.user_message || '') : '',
                     dataGrounded: grounded,
                     isError: m.response_type === 'error',
                 });
@@ -683,23 +699,102 @@ document.addEventListener('DOMContentLoaded', () => {
                 } else {
                     chatThreadList.innerHTML = '';
                     threads.forEach((t) => {
-                        const item = document.createElement('button');
-                        item.type = 'button';
-                        item.className = 'ds-chat-thread-item' + (t.thread_uid === activeThreadUid ? ' active' : '');
-                        item.innerHTML = `<div class="fw-semibold small text-truncate">${escapeHtml(t.title || 'Conversation')}</div>`
-                            + `<div class="text-muted" style="font-size:0.7rem;">${escapeHtml(t.last_message_at || t.created_at || '')}</div>`;
-                        item.addEventListener('click', async () => {
+                        const row = document.createElement('div');
+                        row.className = 'ds-chat-thread-item' + (t.thread_uid === activeThreadUid ? ' active' : '');
+                        row.dataset.threadUid = t.thread_uid;
+
+                        const rawTs = String(t.last_message_at || t.created_at || '').trim();
+                        let istTs = rawTs;
+                        if (rawTs) {
+                            const parsed = new Date(rawTs.replace(' ', 'T') + '+05:30');
+                            if (!Number.isNaN(parsed.getTime())) {
+                                istTs = parsed.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true }) + ' IST';
+                            }
+                        }
+
+                        const mainBtn = document.createElement('button');
+                        mainBtn.type = 'button';
+                        mainBtn.className = 'ds-chat-thread-main';
+                        mainBtn.innerHTML = `<div class="fw-semibold small text-truncate">${escapeHtml(t.title || 'Conversation')}</div>`
+                            + `<div class="ds-chat-thread-ts">${escapeHtml(istTs)}</div>`;
+                        mainBtn.addEventListener('click', async () => {
                             const trRes = await fetch(`${baseUrl}chatbot/thread/${encodeURIComponent(t.thread_uid)}`, {
                                 headers: { 'X-Requested-With': 'XMLHttpRequest' },
                             });
                             const trData = await trRes.json();
                             if (trData.ok) {
                                 activeThreadUid = t.thread_uid;
+                                chatThreadList.querySelectorAll('.ds-chat-thread-item').forEach((el) => {
+                                    el.classList.toggle('active', el.dataset.threadUid === t.thread_uid);
+                                });
                                 renderThreadMessages(trData.messages || []);
                                 chatHistoryDrawer?.classList.add('d-none');
                             }
                         });
-                        chatThreadList.appendChild(item);
+
+                        const delBtn = document.createElement('button');
+                        delBtn.type = 'button';
+                        delBtn.className = 'ds-chat-thread-del';
+                        delBtn.title = 'Delete conversation';
+                        delBtn.setAttribute('aria-label', 'Delete conversation');
+                        delBtn.innerHTML = '<i class="bi bi-trash3"></i>';
+                        let resetTimer = null;
+
+                        delBtn.addEventListener('click', async (ev) => {
+                            ev.stopPropagation();
+                            if (!delBtn.classList.contains('is-confirming')) {
+                                chatThreadList.querySelectorAll('.ds-chat-thread-del.is-confirming').forEach((other) => {
+                                    other.classList.remove('is-confirming');
+                                    other.innerHTML = '<i class="bi bi-trash3"></i>';
+                                });
+                                delBtn.classList.add('is-confirming');
+                                delBtn.innerHTML = '<i class="bi bi-check2"></i> Delete';
+                                clearTimeout(resetTimer);
+                                resetTimer = setTimeout(() => {
+                                    delBtn.classList.remove('is-confirming');
+                                    delBtn.innerHTML = '<i class="bi bi-trash3"></i>';
+                                }, 3500);
+                                return;
+                            }
+
+                            clearTimeout(resetTimer);
+                            delBtn.disabled = true;
+                            try {
+                                const delRes = await fetch(`${baseUrl}chatbot/thread/delete/${encodeURIComponent(t.thread_uid)}`, {
+                                    method: 'POST',
+                                    headers: {
+                                        'X-Requested-With': 'XMLHttpRequest',
+                                        'X-CSRF-TOKEN': csrfToken,
+                                    },
+                                });
+                                const delData = await delRes.json();
+                                if (delRes.ok && delData.ok) {
+                                    row.remove();
+                                    if (t.thread_uid === activeThreadUid) {
+                                        activeThreadUid = null;
+                                        if (chatMessages) {
+                                            chatMessages.innerHTML = initialMessagesMarkup;
+                                            bindQuickChips();
+                                        }
+                                    }
+                                    if (chatThreadList.children.length === 0) {
+                                        chatThreadList.innerHTML = '<div class="text-muted small p-3 text-center">No previous conversations yet.</div>';
+                                    }
+                                } else {
+                                    delBtn.disabled = false;
+                                    delBtn.classList.remove('is-confirming');
+                                    delBtn.innerHTML = '<i class="bi bi-trash3"></i>';
+                                }
+                            } catch (_) {
+                                delBtn.disabled = false;
+                                delBtn.classList.remove('is-confirming');
+                                delBtn.innerHTML = '<i class="bi bi-trash3"></i>';
+                            }
+                        });
+
+                        row.appendChild(mainBtn);
+                        row.appendChild(delBtn);
+                        chatThreadList.appendChild(row);
                     });
                 }
             }
@@ -799,7 +894,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     isListening = true;
                     chatMicBtn.classList.add('is-listening');
                     chatMicBtn.setAttribute('aria-pressed', 'true');
-                    if (chatVoiceStatus) chatVoiceStatus.textContent = `Listening (${recognition.lang})...`;
+                    if (chatVoiceStatus) {
+                        chatVoiceStatus.textContent = chosenLang === 'auto'
+                            ? `Listening (${recognition.lang}) · Pick language for native voice`
+                            : `Listening (${recognition.lang})...`;
+                    }
                 };
                 recognition.onresult = (event) => {
                     let interim = '';

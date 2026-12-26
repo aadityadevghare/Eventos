@@ -591,9 +591,15 @@ $popularActionUrl = $isLoggedIn ? base_url('student/events') : base_url('registe
             <div class="row g-4" id="opEventsGrid">
                 <?php foreach ($events as $idx => $ev): ?>
                     <?php
-                    $thumbSrc = ! empty($ev['banner_path'])
-                        ? base_url($ev['banner_path'])
-                        : base_url($resolveEventFallbackImage($ev));
+                    $fallbackSrc = base_url($resolveEventFallbackImage($ev));
+                    $bannerRel   = ltrim((string) ($ev['banner_path'] ?? ''), '/');
+                    if ($bannerRel !== '' && ! is_file(FCPATH . $bannerRel) && defined('ROOTPATH') && is_file(ROOTPATH . $bannerRel)) {
+                        @mkdir(dirname(FCPATH . $bannerRel), 0775, true);
+                        @copy(ROOTPATH . $bannerRel, FCPATH . $bannerRel);
+                    }
+                    $thumbSrc = ($bannerRel !== '' && is_file(FCPATH . $bannerRel))
+                        ? base_url($bannerRel)
+                        : $fallbackSrc;
                     $searchBlob = strtolower(
                         ($ev['title'] ?? '') . ' ' .
                         ($ev['category_name'] ?? '') . ' ' .
@@ -618,6 +624,7 @@ $popularActionUrl = $isLoggedIn ? base_url('student/events') : base_url('registe
                                     alt="<?= esc($ev['title']) ?>"
                                     loading="lazy"
                                     decoding="async"
+                                    onerror="this.onerror=null;this.src='<?= esc($fallbackSrc, 'js') ?>';"
                                 >
                                 <div class="op-event-thumb-overlay"></div>
                                 <div class="op-event-thumb-badges">

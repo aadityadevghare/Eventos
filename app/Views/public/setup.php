@@ -4,7 +4,7 @@
             <div class="ds-card p-4 p-md-5">
                 <div class="d-flex justify-content-between align-items-center mb-4">
                     <div>
-                        <h2 class="h4 fw-bold mb-1">Drishya EventOS — XAMPP & PHP Setup</h2>
+                        <h2 class="h4 fw-bold mb-1">OUTPLAY — XAMPP & PHP Setup</h2>
                         <p class="text-muted small mb-0">Live environment diagnostics and one-click database migration & seeding</p>
                     </div>
                     <span class="badge bg-primary-subtle text-primary">PHP <?= esc($status['php_version']) ?></span>

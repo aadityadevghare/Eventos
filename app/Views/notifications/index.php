@@ -135,7 +135,7 @@
                                     <?php endif; ?>
                                 </div>
                                 <div class="small text-secondary mt-1"><?= esc($n['message']) ?></div>
-                                <div class="small text-muted mt-1"><?= esc($n['created_at']) ?></div>
+                                <div class="small text-muted mt-1"><?= format_ist($n['created_at'], 'd M Y, h:i A') ?></div>
                             </div>
                             <div class="d-flex gap-2">
                                 <?php if (! empty($n['action_url'])): ?>
@@ -187,7 +187,7 @@
                                         ?>
                                         <span class="badge <?= $badgeCls ?>"><?= esc($dl['status']) ?></span>
                                     </td>
-                                    <td class="small text-muted text-nowrap"><?= esc(date('H:i', strtotime((string) $dl['created_at']))) ?></td>
+                                    <td class="small text-muted text-nowrap"><?= format_ist((string) $dl['created_at'], 'h:i A') ?></td>
                                 </tr>
                             <?php endforeach; ?>
                         </tbody>
