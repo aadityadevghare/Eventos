@@ -55,168 +55,182 @@ $routes->group('', ['filter' => 'auth'], static function ($routes) {
 
     $routes->get('notifications', 'NotificationController::index');
     $routes->get('notifications/live', 'NotificationController::live');
-    $routes->post('notifications/broadcast', 'NotificationController::broadcast');
+    $routes->post('notifications/broadcast', 'NotificationController::broadcast', ['filter' => 'perm:notifications.broadcast']);
     $routes->post('notifications/read/(:num)', 'NotificationController::markRead/$1');
     $routes->post('notifications/mark-all-read', 'NotificationController::markAllRead');
 });
 
-// Super Admin Routes
+// Super Admin Locked Governance Routes (Strictly Super Admin Only)
 $routes->group('admin', ['filter' => ['auth', 'role:super_admin']], static function ($routes) {
     $routes->get('dashboard', 'Admin\DashboardController::index');
-    $routes->get('users', 'Admin\UserController::index');
-    $routes->post('users/store', 'Admin\UserController::store');
-    $routes->post('users/update/(:num)', 'Admin\UserController::update/$1');
-    $routes->post('users/toggle/(:num)', 'Admin\UserController::toggleStatus/$1');
-
-    $routes->get('colleges', 'Admin\SettingsController::colleges');
-    $routes->post('colleges/store', 'Admin\SettingsController::storeCollege');
-    $routes->post('colleges/update/(:num)', 'Admin\SettingsController::updateCollege/$1');
-    $routes->post('colleges/toggle/(:num)', 'Admin\SettingsController::toggleCollege/$1');
-    $routes->post('colleges/delete/(:num)', 'Admin\SettingsController::deleteCollege/$1');
-    $routes->post('colleges/restore/(:num)', 'Admin\SettingsController::restoreCollege/$1');
-
-    $routes->get('expense-categories', 'Admin\SettingsController::expenseCategories');
-    $routes->post('expense-categories/store', 'Admin\SettingsController::storeExpenseCategory');
-    $routes->post('expense-categories/update/(:num)', 'Admin\SettingsController::updateExpenseCategory/$1');
 
     $routes->get('settings', 'Admin\SettingsController::settings');
     $routes->post('settings/save', 'Admin\SettingsController::saveSettings');
     $routes->post('settings/permissions', 'Admin\SettingsController::saveRolePermissions');
     $routes->post('settings/permissions-matrix', 'Admin\SettingsController::saveMatrixPermissions');
     $routes->post('settings/permissions-reset/(:num)', 'Admin\SettingsController::resetRoleDefaults/$1');
-    $routes->get('audit-logs', 'Admin\SettingsController::auditLogs');
+    $routes->post('settings/user-permissions', 'Admin\SettingsController::saveUserPermissions');
+    $routes->post('settings/user-permissions/reset/(:num)', 'Admin\SettingsController::resetUserPermissions/$1');
 });
 
-// College President Routes
+// Granular Administration Modules (Role Matrix OR Individual User Override)
+$routes->group('admin', ['filter' => 'auth'], static function ($routes) {
+    $routes->get('users', 'Admin\UserController::index', ['filter' => 'perm:users.view,users.create,users.edit,users.toggle']);
+    $routes->post('users/store', 'Admin\UserController::store', ['filter' => 'perm:users.create']);
+    $routes->post('users/update/(:num)', 'Admin\UserController::update/$1', ['filter' => 'perm:users.edit']);
+    $routes->post('users/toggle/(:num)', 'Admin\UserController::toggleStatus/$1', ['filter' => 'perm:users.toggle']);
+
+    $routes->get('colleges', 'Admin\SettingsController::colleges', ['filter' => 'perm:colleges.view,colleges.create,colleges.edit,colleges.toggle,colleges.delete,colleges.restore']);
+    $routes->post('colleges/store', 'Admin\SettingsController::storeCollege', ['filter' => 'perm:colleges.create']);
+    $routes->post('colleges/update/(:num)', 'Admin\SettingsController::updateCollege/$1', ['filter' => 'perm:colleges.edit']);
+    $routes->post('colleges/toggle/(:num)', 'Admin\SettingsController::toggleCollege/$1', ['filter' => 'perm:colleges.toggle']);
+    $routes->post('colleges/delete/(:num)', 'Admin\SettingsController::deleteCollege/$1', ['filter' => 'perm:colleges.delete']);
+    $routes->post('colleges/restore/(:num)', 'Admin\SettingsController::restoreCollege/$1', ['filter' => 'perm:colleges.restore']);
+
+    $routes->get('expense-categories', 'Admin\SettingsController::expenseCategories', ['filter' => 'perm:expense_types.view,expense_types.create,expense_types.edit']);
+    $routes->post('expense-categories/store', 'Admin\SettingsController::storeExpenseCategory', ['filter' => 'perm:expense_types.create']);
+    $routes->post('expense-categories/update/(:num)', 'Admin\SettingsController::updateExpenseCategory/$1', ['filter' => 'perm:expense_types.edit']);
+
+    $routes->get('audit-logs', 'Admin\SettingsController::auditLogs', ['filter' => 'perm:audit.logs_view,audit.login_view']);
+});
+
+// College President Dashboard
 $routes->group('president', ['filter' => ['auth', 'role:college_president,super_admin']], static function ($routes) {
     $routes->get('dashboard', 'President\DashboardController::index');
 });
 
-// Teacher / Coordinator Routes (also accessible by College President & Super Admin where permitted)
-$routes->group('teacher', ['filter' => ['auth', 'role:teacher,college_president,super_admin']], static function ($routes) {
-    $routes->get('dashboard', 'Teacher\DashboardController::index');
-    $routes->get('events', 'Teacher\EventController::index');
-    $routes->get('events/create', 'Teacher\EventController::create');
-    $routes->post('events/store', 'Teacher\EventController::store');
-    $routes->get('events/edit/(:num)', 'Teacher\EventController::edit/$1');
-    $routes->post('events/update/(:num)', 'Teacher\EventController::update/$1');
-    $routes->get('events/manage/(:num)', 'Teacher\EventController::manage/$1');
-    $routes->post('events/status/(:num)', 'Teacher\EventController::updateStatus/$1');
-    $routes->post('events/delete/(:num)', 'Teacher\EventController::delete/$1');
-    $routes->post('events/(:num)/rules', 'Teacher\EventController::addRule/$1');
-    $routes->post('events/rules/delete/(:num)', 'Teacher\EventController::deleteRule/$1');
-    $routes->post('events/(:num)/topics', 'Teacher\EventController::addTopic/$1');
-    $routes->post('events/(:num)/topics/generate', 'Teacher\EventController::generateTopics/$1');
+// Coordinator Workspace & Atomic Operational Endpoints
+$routes->group('teacher', ['filter' => 'auth'], static function ($routes) {
+    $routes->get('dashboard', 'Teacher\DashboardController::index', ['filter' => 'role:teacher,college_president,super_admin']);
 
-    $routes->post('events/(:num)/rounds', 'Teacher\RoundController::store/$1');
-    $routes->post('rounds/update/(:num)', 'Teacher\RoundController::update/$1');
-    $routes->post('rounds/delete/(:num)', 'Teacher\RoundController::delete/$1');
+    // Events, Rounds, Topics & Rules
+    $routes->get('events', 'Teacher\EventController::index', ['filter' => 'perm:events.view,events.create,events.edit,events.delete']);
+    $routes->get('events/manage/(:num)', 'Teacher\EventController::manage/$1', ['filter' => 'perm:events.manage_view,events.view,events.edit,events.status,events.rounds_add,events.rounds_edit,events.rules_add,events.topics_add']);
+    $routes->get('events/create', 'Teacher\EventController::create', ['filter' => 'perm:events.create']);
+    $routes->post('events/store', 'Teacher\EventController::store', ['filter' => 'perm:events.create']);
+    $routes->get('events/edit/(:num)', 'Teacher\EventController::edit/$1', ['filter' => 'perm:events.edit']);
+    $routes->post('events/update/(:num)', 'Teacher\EventController::update/$1', ['filter' => 'perm:events.edit']);
+    $routes->post('events/status/(:num)', 'Teacher\EventController::updateStatus/$1', ['filter' => 'perm:events.status']);
+    $routes->post('events/delete/(:num)', 'Teacher\EventController::delete/$1', ['filter' => 'perm:events.delete']);
+    $routes->post('events/(:num)/rules', 'Teacher\EventController::addRule/$1', ['filter' => 'perm:events.rules_add']);
+    $routes->post('events/rules/delete/(:num)', 'Teacher\EventController::deleteRule/$1', ['filter' => 'perm:events.rules_delete']);
+    $routes->post('events/(:num)/topics', 'Teacher\EventController::addTopic/$1', ['filter' => 'perm:events.topics_add']);
+    $routes->post('events/(:num)/topics/generate', 'Teacher\EventController::generateTopics/$1', ['filter' => 'perm:events.topics_generate']);
+    $routes->post('events/(:num)/rounds', 'Teacher\RoundController::store/$1', ['filter' => 'perm:events.rounds_add']);
+    $routes->post('rounds/update/(:num)', 'Teacher\RoundController::update/$1', ['filter' => 'perm:events.rounds_edit']);
+    $routes->post('rounds/delete/(:num)', 'Teacher\RoundController::delete/$1', ['filter' => 'perm:events.rounds_delete']);
 
-    $routes->get('participants', 'Teacher\ParticipantController::index');
-    $routes->post('participants/approve/(:num)', 'Teacher\ParticipantController::approve/$1');
-    $routes->post('participants/reject/(:num)', 'Teacher\ParticipantController::reject/$1');
-    $routes->get('kyc/file/(:num)', 'Teacher\ParticipantController::viewKycFile/$1');
+    // Participants & KYC
+    $routes->get('participants', 'Teacher\ParticipantController::index', ['filter' => 'perm:participants.view,participants.approve,participants.reject']);
+    $routes->get('kyc/file/(:num)', 'Teacher\ParticipantController::viewKycFile/$1', ['filter' => 'perm:participants.kyc_view,participants.view']);
+    $routes->post('participants/approve/(:num)', 'Teacher\ParticipantController::approve/$1', ['filter' => 'perm:participants.approve']);
+    $routes->post('participants/reject/(:num)', 'Teacher\ParticipantController::reject/$1', ['filter' => 'perm:participants.reject']);
 
-    $routes->get('submissions', 'Teacher\SubmissionController::index');
-    $routes->post('submissions/reopen/(:num)', 'Teacher\SubmissionController::reopen/$1');
-    $routes->post('submissions/lock/(:num)', 'Teacher\SubmissionController::lock/$1');
-    $routes->post('submissions/rescan/(:num)', 'Teacher\SubmissionController::rescanDuplicates/$1');
-    $routes->post('submissions/check-repo/(:num)', 'Teacher\SubmissionController::checkRepo/$1');
-    $routes->get('submissions/file/(:num)', 'Teacher\SubmissionController::downloadFile/$1');
-    $routes->post('duplicates/review/(:num)', 'Teacher\SubmissionController::reviewDuplicate/$1');
+    // Submissions & Integrity
+    $routes->get('submissions', 'Teacher\SubmissionController::index', ['filter' => 'perm:submissions.view,submissions.lock,submissions.reopen,submissions.duplicate_scan,submissions.duplicate_resolve,submissions.repo_verify']);
+    $routes->get('submissions/file/(:num)', 'Teacher\SubmissionController::downloadFile/$1', ['filter' => 'perm:submissions.download,submissions.view']);
+    $routes->post('submissions/reopen/(:num)', 'Teacher\SubmissionController::reopen/$1', ['filter' => 'perm:submissions.reopen']);
+    $routes->post('submissions/lock/(:num)', 'Teacher\SubmissionController::lock/$1', ['filter' => 'perm:submissions.lock']);
+    $routes->post('submissions/rescan/(:num)', 'Teacher\SubmissionController::rescanDuplicates/$1', ['filter' => 'perm:submissions.duplicate_scan']);
+    $routes->post('submissions/check-repo/(:num)', 'Teacher\SubmissionController::checkRepo/$1', ['filter' => 'perm:submissions.repo_verify']);
+    $routes->post('duplicates/review/(:num)', 'Teacher\SubmissionController::reviewDuplicate/$1', ['filter' => 'perm:submissions.duplicate_resolve']);
 
-    $routes->get('rubrics', 'Teacher\RubricController::index');
-    $routes->post('rubrics/store', 'Teacher\RubricController::storeRubric');
-    $routes->post('rubrics/(:num)/criteria', 'Teacher\RubricController::addCriterion/$1');
-    $routes->post('rubrics/criterion/delete/(:num)', 'Teacher\RubricController::deleteCriterion/$1');
+    // Rubrics & Judges
+    $routes->get('rubrics', 'Teacher\RubricController::index', ['filter' => 'perm:rubrics.view,rubrics.create,rubrics.criteria_add,rubrics.criteria_delete,judges.create,judges.assign,judges.auto_assign']);
+    $routes->post('rubrics/store', 'Teacher\RubricController::storeRubric', ['filter' => 'perm:rubrics.create']);
+    $routes->post('rubrics/(:num)/criteria', 'Teacher\RubricController::addCriterion/$1', ['filter' => 'perm:rubrics.criteria_add']);
+    $routes->post('rubrics/criterion/delete/(:num)', 'Teacher\RubricController::deleteCriterion/$1', ['filter' => 'perm:rubrics.criteria_delete']);
+    $routes->post('judges/create', 'Teacher\JudgeController::createJudge', ['filter' => 'perm:judges.create']);
+    $routes->post('judges/assign', 'Teacher\JudgeController::assign', ['filter' => 'perm:judges.assign']);
+    $routes->post('judges/auto-assign', 'Teacher\JudgeController::autoAssignRound', ['filter' => 'perm:judges.auto_assign']);
 
-    $routes->post('judges/create', 'Teacher\JudgeController::createJudge');
-    $routes->post('judges/assign', 'Teacher\JudgeController::assign');
-    $routes->post('judges/auto-assign', 'Teacher\JudgeController::autoAssignRound');
-
-    $routes->get('results', 'Teacher\ResultController::index');
-    $routes->post('results/calculate/(:num)', 'Teacher\ResultController::calculate/$1');
-    $routes->post('results/reopen-eval/(:num)', 'Teacher\ResultController::reopenEvaluation/$1');
-    $routes->post('results/publish/(:num)', 'Teacher\ResultController::approveAndPublish/$1');
+    // Results & Audit
+    $routes->get('results', 'Teacher\ResultController::index', ['filter' => 'perm:results.view,results.calculate,results.reopen_eval,results.publish']);
+    $routes->post('results/calculate/(:num)', 'Teacher\ResultController::calculate/$1', ['filter' => 'perm:results.calculate']);
+    $routes->post('results/reopen-eval/(:num)', 'Teacher\ResultController::reopenEvaluation/$1', ['filter' => 'perm:results.reopen_eval']);
+    $routes->post('results/publish/(:num)', 'Teacher\ResultController::approveAndPublish/$1', ['filter' => 'perm:results.publish']);
 });
 
 // Judge Routes (Strict Blind Evaluation Role)
-$routes->group('judge', ['filter' => ['auth', 'role:judge']], static function ($routes) {
+$routes->group('judge', ['filter' => ['auth', 'role:judge', 'perm:evaluations.score']], static function ($routes) {
     $routes->get('dashboard', 'Judge\DashboardController::index');
     $routes->get('evaluations', 'Judge\EvaluationController::index');
     $routes->get('evaluate/(:num)', 'Judge\EvaluationController::evaluate/$1');
     $routes->post('evaluate/(:num)', 'Judge\EvaluationController::submit/$1');
+    $routes->post('evaluate/(:num)/copilot', 'Judge\EvaluationController::aiCopilot/$1');
+    $routes->post('evaluate/(:num)/bookmark', 'Judge\EvaluationController::toggleBookmark/$1');
+    $routes->post('evaluate/(:num)/recuse', 'Judge\EvaluationController::recuse/$1');
     $routes->get('evaluate/(:num)/file/(:num)', 'Judge\EvaluationController::downloadAnonymousFile/$1/$2');
 });
 
 // Student / Participant Routes
 $routes->group('student', ['filter' => ['auth', 'role:student']], static function ($routes) {
     $routes->get('dashboard', 'Student\DashboardController::index');
-    $routes->get('events', 'Student\RegistrationController::index');
-    $routes->post('events/register/(:num)', 'Student\RegistrationController::register/$1');
-    $routes->get('teams', 'Student\TeamController::index');
-    $routes->post('teams/(:num)/add-member', 'Student\TeamController::addMember/$1');
-    $routes->post('teams/(:num)/remove/(:num)', 'Student\TeamController::removeMember/$1/$2');
-    $routes->post('kyc/(:num)', 'Student\TeamController::submitKyc/$1');
-    $routes->get('submissions', 'Student\SubmissionController::index');
-    $routes->post('submissions/store', 'Student\SubmissionController::store');
-    $routes->get('passes', 'EventPassController::studentPasses');
-    $routes->get('results', 'Student\ResultController::index');
-    $routes->get('certificates', 'CertificateController::studentList');
+    $routes->get('events', 'Student\RegistrationController::index', ['filter' => 'perm:student.events_browse']);
+    $routes->post('events/register/(:num)', 'Student\RegistrationController::register/$1', ['filter' => 'perm:student.event_register']);
+    $routes->get('teams', 'Student\TeamController::index', ['filter' => 'perm:student.teams_view']);
+    $routes->post('teams/(:num)/add-member', 'Student\TeamController::addMember/$1', ['filter' => 'perm:student.teams_add_member']);
+    $routes->post('teams/(:num)/remove/(:num)', 'Student\TeamController::removeMember/$1/$2', ['filter' => 'perm:student.teams_remove_member']);
+    $routes->post('kyc/(:num)', 'Student\TeamController::submitKyc/$1', ['filter' => 'perm:student.kyc_submit']);
+    $routes->get('submissions', 'Student\SubmissionController::index', ['filter' => 'perm:student.submission_view']);
+    $routes->post('submissions/store', 'Student\SubmissionController::store', ['filter' => 'perm:student.submission_submit']);
+    $routes->get('passes', 'EventPassController::studentPasses', ['filter' => 'perm:student.passes_view']);
+    $routes->get('results', 'Student\ResultController::index', ['filter' => 'perm:student.results_view']);
+    $routes->get('certificates', 'CertificateController::studentList', ['filter' => 'perm:student.certificates_view']);
 });
 
-// Laboratories (Core Committee, Organizing Team & Student Read-Only Viewer)
-$routes->group('laboratories', ['filter' => ['auth', 'role:super_admin,teacher,college_president,verifier']], static function ($routes) {
-    $routes->get('/', 'LaboratoryController::index');
-    $routes->post('store', 'LaboratoryController::storeLab');
-    $routes->post('upload-image/(:num)', 'LaboratoryController::uploadLabImage/$1');
-    $routes->post('apply-structure/(:num)', 'LaboratoryController::applyStructure/$1');
-    $routes->post('seat/toggle/(:num)', 'LaboratoryController::toggleSeat/$1');
-    $routes->post('seat/type/(:num)', 'LaboratoryController::setSeatType/$1');
-    $routes->post('seat/rotate/(:num)', 'LaboratoryController::rotateSeat/$1');
-    $routes->post('seat/unassign/(:num)', 'LaboratoryController::unassignSeat/$1');
-    $routes->post('seat/move', 'LaboratoryController::moveOrSwapSeat');
-    $routes->post('seat/add/(:num)', 'LaboratoryController::addStation/$1');
-    $routes->post('auto-allocate', 'LaboratoryController::autoAllocate');
-    $routes->post('multi-allocate', 'LaboratoryController::multiAllocate');
-    $routes->post('manual-assign', 'LaboratoryController::manualAssign');
+// Laboratories (Atomic Permissions)
+$routes->group('laboratories', ['filter' => 'auth'], static function ($routes) {
+    $routes->get('/', 'LaboratoryController::index', ['filter' => 'perm:labs.view,labs.create,labs.image_analyze,labs.structure_edit,labs.auto_allocate,labs.multi_allocate,labs.manual_assign']);
+    $routes->post('store', 'LaboratoryController::storeLab', ['filter' => 'perm:labs.create']);
+    $routes->post('upload-image/(:num)', 'LaboratoryController::uploadLabImage/$1', ['filter' => 'perm:labs.image_analyze']);
+    $routes->post('apply-structure/(:num)', 'LaboratoryController::applyStructure/$1', ['filter' => 'perm:labs.structure_edit']);
+    $routes->post('seat/toggle/(:num)', 'LaboratoryController::toggleSeat/$1', ['filter' => 'perm:labs.seat_toggle']);
+    $routes->post('seat/type/(:num)', 'LaboratoryController::setSeatType/$1', ['filter' => 'perm:labs.seat_type']);
+    $routes->post('seat/rotate/(:num)', 'LaboratoryController::rotateSeat/$1', ['filter' => 'perm:labs.seat_rotate']);
+    $routes->post('seat/move', 'LaboratoryController::moveOrSwapSeat', ['filter' => 'perm:labs.seat_move']);
+    $routes->post('seat/add/(:num)', 'LaboratoryController::addStation/$1', ['filter' => 'perm:labs.seat_add']);
+    $routes->post('seat/unassign/(:num)', 'LaboratoryController::unassignSeat/$1', ['filter' => 'perm:labs.unassign']);
+    $routes->post('auto-allocate', 'LaboratoryController::autoAllocate', ['filter' => 'perm:labs.auto_allocate']);
+    $routes->post('multi-allocate', 'LaboratoryController::multiAllocate', ['filter' => 'perm:labs.multi_allocate']);
+    $routes->post('manual-assign', 'LaboratoryController::manualAssign', ['filter' => 'perm:labs.manual_assign']);
 });
-$routes->get('laboratories/viewer', 'LaboratoryController::viewer', ['filter' => 'auth']);
+$routes->get('laboratories/viewer', 'LaboratoryController::viewer', ['filter' => ['auth', 'perm:student.passes_view,student.results_view,labs.view']]);
 
-// Certificates Management & Downloads
-$routes->group('certificates', ['filter' => ['auth', 'role:super_admin,teacher,college_president']], static function ($routes) {
-    $routes->get('/', 'CertificateController::index');
-    $routes->post('template/store', 'CertificateController::storeTemplate');
-    $routes->get('template/preview/(:num)', 'CertificateController::previewTemplate/$1');
-    $routes->post('generate/(:num)', 'CertificateController::generateForEvent/$1');
-    $routes->post('revoke/(:num)', 'CertificateController::revoke/$1');
+// Certificates Management & Downloads (Every Action Separate)
+$routes->group('certificates', ['filter' => 'auth'], static function ($routes) {
+    $routes->get('/', 'CertificateController::index', ['filter' => 'perm:certificates.view,certificates.template_view,certificates.design,certificates.issue,certificates.revoke']);
+    $routes->post('template/store', 'CertificateController::storeTemplate', ['filter' => 'perm:certificates.design']);
+    $routes->get('template/preview/(:num)', 'CertificateController::previewTemplate/$1', ['filter' => 'perm:certificates.preview']);
+    $routes->post('generate/(:num)', 'CertificateController::generateForEvent/$1', ['filter' => 'perm:certificates.issue']);
+    $routes->post('revoke/(:num)', 'CertificateController::revoke/$1', ['filter' => 'perm:certificates.revoke']);
 });
 $routes->get('certificates/download/(:num)', 'CertificateController::downloadPdf/$1', ['filter' => 'auth']);
 
-// Event Passes Scanner & PDF Download
+// Event Passes Scanner & Check-Ins
 $routes->get('passes/download/(:num)', 'EventPassController::downloadPdf/$1', ['filter' => 'auth']);
-$routes->group('passes', ['filter' => ['auth', 'role:super_admin,college_president,teacher,verifier']], static function ($routes) {
-    $routes->get('scanner', 'EventPassController::scanner');
-    $routes->get('checkins', 'EventPassController::checkins');
-    $routes->post('verify', 'EventPassController::verifyAjax');
+$routes->group('passes', ['filter' => 'auth'], static function ($routes) {
+    $routes->get('scanner', 'EventPassController::scanner', ['filter' => 'perm:passes.scanner_view']);
+    $routes->post('verify', 'EventPassController::verifyAjax', ['filter' => 'perm:passes.scan_checkin']);
+    $routes->get('checkins', 'EventPassController::checkins', ['filter' => 'perm:passes.checkins_view']);
 });
 
-// Expenses
-$routes->group('expenses', ['filter' => ['auth', 'role:super_admin,college_president,teacher']], static function ($routes) {
-    $routes->get('/', 'ExpenseController::index');
-    $routes->post('store', 'ExpenseController::store');
-    $routes->post('update/(:num)', 'ExpenseController::update/$1');
-    $routes->post('delete/(:num)', 'ExpenseController::delete/$1');
-    $routes->get('attachment/(:num)', 'ExpenseController::viewAttachment/$1');
-    $routes->get('export-pdf/(:num)', 'ExpenseController::exportPdf/$1');
+// Expenses (Individual Permissions)
+$routes->group('expenses', ['filter' => 'auth'], static function ($routes) {
+    $routes->get('/', 'ExpenseController::index', ['filter' => 'perm:expenses.view,expenses.create,expenses.edit,expenses.delete']);
+    $routes->get('attachment/(:num)', 'ExpenseController::viewAttachment/$1', ['filter' => 'perm:expenses.attachment_view']);
+    $routes->get('export-pdf/(:num)', 'ExpenseController::exportPdf/$1', ['filter' => 'perm:expenses.export_pdf']);
+    $routes->post('store', 'ExpenseController::store', ['filter' => 'perm:expenses.create']);
+    $routes->post('update/(:num)', 'ExpenseController::update/$1', ['filter' => 'perm:expenses.edit']);
+    $routes->post('delete/(:num)', 'ExpenseController::delete/$1', ['filter' => 'perm:expenses.delete']);
 });
 
-// Reports & Chatbot Management
-$routes->group('reports', ['filter' => ['auth', 'role:super_admin,college_president,teacher']], static function ($routes) {
-    $routes->get('/', 'Teacher\ReportController::index');
-    $routes->get('export-csv/(:num)/(:segment)', 'Teacher\ReportController::exportCsv/$1/$2');
-    $routes->get('export-pdf/(:num)/(:segment)', 'Teacher\ReportController::exportPdf/$1/$2');
+// Reports & AI Insights Studio
+$routes->group('reports', ['filter' => 'auth'], static function ($routes) {
+    $routes->get('/', 'Teacher\ReportController::index', ['filter' => 'perm:reports.view,reports.export_csv,reports.export_pdf']);
+    $routes->get('export-csv/(:num)/(:segment)', 'Teacher\ReportController::exportCsv/$1/$2', ['filter' => 'perm:reports.export_csv']);
+    $routes->get('export-pdf/(:num)/(:segment)', 'Teacher\ReportController::exportPdf/$1/$2', ['filter' => 'perm:reports.export_pdf']);
 });
-$routes->group('chatbot', ['filter' => ['auth', 'role:super_admin,teacher']], static function ($routes) {
-    $routes->get('manage', 'ChatbotController::manage');
+$routes->group('chatbot', ['filter' => 'auth'], static function ($routes) {
+    $routes->get('manage', 'ChatbotController::manage', ['filter' => 'perm:chatbot.studio']);
 });

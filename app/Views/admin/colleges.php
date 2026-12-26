@@ -82,10 +82,11 @@ $countryList = [
 $defaultCountry = $countryList[0];
 ?>
 <div class="row g-4">
-    <div class="col-lg-4">
-        <div class="ds-card p-4">
-            <h5 class="fw-bold mb-3">Add College / Institution</h5>
-            <form action="<?= base_url('admin/colleges/store') ?>" method="post">
+    <?php if (has_permission('colleges.create')): ?>
+        <div class="col-lg-4">
+            <div class="ds-card p-4">
+                <h5 class="fw-bold mb-3">Add College / Institution</h5>
+                <form action="<?= base_url('admin/colleges/store') ?>" method="post">
                 <?= csrf_field() ?>
                 <div class="mb-2"><label class="form-label small fw-semibold">College Name *</label><input type="text" name="name" class="form-control" required></div>
                 <div class="mb-2"><label class="form-label small fw-semibold">Short Code *</label><input type="text" name="code" class="form-control" placeholder="e.g. MIT-04" required></div>
@@ -127,8 +128,9 @@ $defaultCountry = $countryList[0];
             </form>
         </div>
     </div>
+    <?php endif; ?>
 
-    <div class="col-lg-8">
+    <div class="<?= has_permission('colleges.create') ? 'col-lg-8' : 'col-12' ?>">
         <div class="ds-card p-4 mb-4">
             <h5 class="fw-bold mb-3">Registered Colleges (<?= count($colleges) ?>)</h5>
             <div class="table-responsive">
@@ -155,33 +157,39 @@ $defaultCountry = $countryList[0];
                                     <td><span class="badge bg-light text-dark border"><?= (int) $c['user_count'] ?></span></td>
                                     <td><?= (int) $c['is_active'] === 1 ? status_badge('active') : status_badge('cancelled') ?></td>
                                     <td class="text-nowrap">
-                                        <button type="button" class="btn btn-sm btn-outline-primary edit-college-btn me-1"
-                                                data-bs-toggle="modal" data-bs-target="#editCollegeModal"
-                                                data-id="<?= (int) $c['id'] ?>"
-                                                data-name="<?= esc($c['name']) ?>"
-                                                data-code="<?= esc($c['code']) ?>"
-                                                data-city="<?= esc($c['city'] ?? '') ?>"
-                                                data-state="<?= esc($c['state'] ?? '') ?>"
-                                                data-address="<?= esc($c['address'] ?? '') ?>"
-                                                data-email="<?= esc($c['contact_email'] ?? '') ?>"
-                                                data-phone="<?= esc($c['contact_phone'] ?? '') ?>"
-                                                data-website="<?= esc($c['website'] ?? '') ?>"
-                                                data-active="<?= (int) $c['is_active'] ?>"
-                                                title="Edit College">
-                                            <i class="bi bi-pencil"></i> Edit
-                                        </button>
-                                        <form action="<?= base_url('admin/colleges/toggle/' . $c['id']) ?>" method="post" class="d-inline me-1">
-                                            <?= csrf_field() ?>
-                                            <button type="submit" class="btn btn-sm btn-outline-warning" title="Activate / Deactivate">
-                                                <i class="bi bi-power"></i>
+                                        <?php if (has_permission('colleges.edit')): ?>
+                                            <button type="button" class="btn btn-sm btn-outline-primary edit-college-btn me-1"
+                                                    data-bs-toggle="modal" data-bs-target="#editCollegeModal"
+                                                    data-id="<?= (int) $c['id'] ?>"
+                                                    data-name="<?= esc($c['name']) ?>"
+                                                    data-code="<?= esc($c['code']) ?>"
+                                                    data-city="<?= esc($c['city'] ?? '') ?>"
+                                                    data-state="<?= esc($c['state'] ?? '') ?>"
+                                                    data-address="<?= esc($c['address'] ?? '') ?>"
+                                                    data-email="<?= esc($c['contact_email'] ?? '') ?>"
+                                                    data-phone="<?= esc($c['contact_phone'] ?? '') ?>"
+                                                    data-website="<?= esc($c['website'] ?? '') ?>"
+                                                    data-active="<?= (int) $c['is_active'] ?>"
+                                                    title="Edit College">
+                                                <i class="bi bi-pencil"></i> Edit
                                             </button>
-                                        </form>
-                                        <form action="<?= base_url('admin/colleges/delete/' . $c['id']) ?>" method="post" class="d-inline">
-                                            <?= csrf_field() ?>
-                                            <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete College" data-confirm="Move this college to Deleted Colleges? You can restore it later.">
-                                                <i class="bi bi-trash"></i>
-                                            </button>
-                                        </form>
+                                        <?php endif; ?>
+                                        <?php if (has_permission('colleges.toggle')): ?>
+                                            <form action="<?= base_url('admin/colleges/toggle/' . $c['id']) ?>" method="post" class="d-inline me-1">
+                                                <?= csrf_field() ?>
+                                                <button type="submit" class="btn btn-sm btn-outline-warning" title="Activate / Deactivate">
+                                                    <i class="bi bi-power"></i>
+                                                </button>
+                                            </form>
+                                        <?php endif; ?>
+                                        <?php if (has_permission('colleges.delete')): ?>
+                                            <form action="<?= base_url('admin/colleges/delete/' . $c['id']) ?>" method="post" class="d-inline">
+                                                <?= csrf_field() ?>
+                                                <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete College" data-confirm="Move this college to Deleted Colleges? You can restore it later.">
+                                                    <i class="bi bi-trash"></i>
+                                                </button>
+                                            </form>
+                                        <?php endif; ?>
                                     </td>
                                 </tr>
                             <?php endforeach; ?>
@@ -213,12 +221,14 @@ $defaultCountry = $countryList[0];
                                     <td class="small"><?= esc(trim(($dc['city'] ?? '') . ', ' . ($dc['state'] ?? ''), ', ')) ?: '—' ?></td>
                                     <td class="small text-muted"><?= esc($dc['deleted_at']) ?></td>
                                     <td class="text-end">
-                                        <form action="<?= base_url('admin/colleges/restore/' . $dc['id']) ?>" method="post" class="d-inline">
-                                            <?= csrf_field() ?>
-                                            <button type="submit" class="btn btn-sm btn-outline-success">
-                                                <i class="bi bi-arrow-counterclockwise me-1"></i> Restore
-                                            </button>
-                                        </form>
+                                        <?php if (has_permission('colleges.restore')): ?>
+                                            <form action="<?= base_url('admin/colleges/restore/' . $dc['id']) ?>" method="post" class="d-inline">
+                                                <?= csrf_field() ?>
+                                                <button type="submit" class="btn btn-sm btn-outline-success">
+                                                    <i class="bi bi-arrow-counterclockwise me-1"></i> Restore
+                                                </button>
+                                            </form>
+                                        <?php endif; ?>
                                     </td>
                                 </tr>
                             <?php endforeach; ?>

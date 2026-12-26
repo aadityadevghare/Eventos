@@ -15,7 +15,9 @@
         </select>
         <button class="btn btn-sm btn-outline-primary">Filter</button>
     </form>
-    <a href="<?= base_url('teacher/events/create') ?>" class="btn btn-primary btn-sm"><i class="bi bi-plus-lg me-1"></i> Create Event</a>
+    <?php if (has_permission('events.create')): ?>
+        <a href="<?= base_url('teacher/events/create') ?>" class="btn btn-primary btn-sm"><i class="bi bi-plus-lg me-1"></i> Create Event</a>
+    <?php endif; ?>
 </div>
 
 <div class="ds-card p-4">
@@ -45,11 +47,15 @@
                             <td><?= status_badge($ev['status']) ?></td>
                             <td class="text-end text-nowrap">
                                 <a href="<?= base_url('teacher/events/manage/' . $ev['id']) ?>" class="btn btn-sm btn-primary">Manage</a>
-                                <a href="<?= base_url('teacher/events/edit/' . $ev['id']) ?>" class="btn btn-sm btn-outline-secondary"><i class="bi bi-pencil"></i></a>
-                                <form action="<?= base_url('teacher/events/delete/' . $ev['id']) ?>" method="post" class="d-inline">
-                                    <?= csrf_field() ?>
-                                    <button class="btn btn-sm btn-outline-danger" data-confirm="Delete this event?"><i class="bi bi-trash"></i></button>
-                                </form>
+                                <?php if (has_permission('events.edit')): ?>
+                                    <a href="<?= base_url('teacher/events/edit/' . $ev['id']) ?>" class="btn btn-sm btn-outline-secondary"><i class="bi bi-pencil"></i></a>
+                                <?php endif; ?>
+                                <?php if (has_permission('events.delete')): ?>
+                                    <form action="<?= base_url('teacher/events/delete/' . $ev['id']) ?>" method="post" class="d-inline">
+                                        <?= csrf_field() ?>
+                                        <button class="btn btn-sm btn-outline-danger" data-confirm="Delete this event?"><i class="bi bi-trash"></i></button>
+                                    </form>
+                                <?php endif; ?>
                             </td>
                         </tr>
                     <?php endforeach; ?>

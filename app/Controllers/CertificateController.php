@@ -207,7 +207,7 @@ class CertificateController extends BaseController
             return redirect()->back()->with('error', 'Certificate not found.');
         }
 
-        if (has_role('student') && (int) $cert['user_id'] !== $this->currentUserId()) {
+        if ((int) $cert['user_id'] !== $this->currentUserId() && ! has_any_permission(['certificates.download', 'certificates.view', 'certificates.issue', 'certificates.revoke'])) {
             return $this->response->setStatusCode(403)->setBody('Forbidden');
         }
 

@@ -126,4 +126,5 @@ vendor/
 /public/uploads/templates/*
 !/public/uploads/templates/.gitkeep
 /public/null/
+/null/
 

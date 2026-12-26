@@ -181,7 +181,11 @@ class LaboratoryController extends BaseController
             'unassigned'          => $unassigned,
             'assignablePeople'    => $assignablePeople,
             'teamGroups'          => $teamGroups,
-            'isManager'           => has_role(['super_admin', 'teacher', 'college_president', 'verifier']),
+            'isManager'           => has_any_permission([
+                'labs.create', 'labs.image_analyze', 'labs.structure_edit',
+                'labs.seat_toggle', 'labs.seat_type', 'labs.seat_rotate', 'labs.seat_move', 'labs.seat_add',
+                'labs.auto_allocate', 'labs.multi_allocate', 'labs.manual_assign', 'labs.unassign',
+            ]),
         ]);
     }
 

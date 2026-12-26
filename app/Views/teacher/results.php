@@ -9,16 +9,20 @@
 
     <?php if ($activeEvent): ?>
         <div class="d-flex gap-2">
-            <form action="<?= base_url('teacher/results/calculate/' . $activeEvent['id']) ?>" method="post">
-                <?= csrf_field() ?>
-                <button class="btn btn-sm btn-primary"><i class="bi bi-calculator me-1"></i>Run Automated Calculation</button>
-            </form>
-            <form action="<?= base_url('teacher/results/publish/' . $activeEvent['id']) ?>" method="post">
-                <?= csrf_field() ?>
-                <button class="btn btn-sm btn-success" data-confirm="Approve rankings and publish official results to all participants?">
-                    <i class="bi bi-megaphone-fill me-1"></i>Approve & Publish Results
-                </button>
-            </form>
+            <?php if (has_permission('results.calculate')): ?>
+                <form action="<?= base_url('teacher/results/calculate/' . $activeEvent['id']) ?>" method="post">
+                    <?= csrf_field() ?>
+                    <button class="btn btn-sm btn-primary"><i class="bi bi-calculator me-1"></i>Run Automated Calculation</button>
+                </form>
+            <?php endif; ?>
+            <?php if (has_permission('results.publish')): ?>
+                <form action="<?= base_url('teacher/results/publish/' . $activeEvent['id']) ?>" method="post">
+                    <?= csrf_field() ?>
+                    <button class="btn btn-sm btn-success" data-confirm="Approve rankings and publish official results to all participants?">
+                        <i class="bi bi-megaphone-fill me-1"></i>Approve & Publish Results
+                    </button>
+                </form>
+            <?php endif; ?>
         </div>
     <?php endif; ?>
 </div>
@@ -57,6 +61,51 @@
     </div>
 </div>
 
+<div class="ds-card p-4 mb-4">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <div>
+            <h5 class="fw-bold mb-0"><i class="bi bi-sliders2 text-primary me-2"></i>Multi-Judge Calibration &amp; Nominations</h5>
+            <div class="small text-muted">Spot judge score spreads &ge;20%, blind recusals, and award nominations before publishing results.</div>
+        </div>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-ds table-sm align-middle mb-0">
+            <thead><tr><th>Project (Anon ID)</th><th>Round</th><th>Judge Scores</th><th>Spread</th><th>Nominations</th></tr></thead>
+            <tbody>
+                <?php if (empty($calibrationRows)): ?>
+                    <tr><td colspan="5" class="text-center text-muted py-3">No judge assignments for this event yet.</td></tr>
+                <?php else: ?>
+                    <?php foreach ($calibrationRows as $cr): ?>
+                        <tr>
+                            <td class="small"><code><?= esc($cr['anonymous_eval_code']) ?></code> <strong><?= esc($cr['project_title']) ?></strong></td>
+                            <td class="small"><?= esc($cr['round_name']) ?></td>
+                            <td class="small">
+                                <?php foreach ($cr['judges'] as $jg): ?>
+                                    <span class="badge bg-light text-dark border me-1">
+                                        <?= esc($jg['judge_name']) ?>:
+                                        <?= $jg['status'] === 'recused' ? 'RECUSED' : ($jg['total_score'] !== null ? esc($jg['total_score']) : esc($jg['status'])) ?>
+                                    </span>
+                                <?php endforeach; ?>
+                            </td>
+                            <td class="small">
+                                <?php if ($cr['judges_done'] >= 2): ?>
+                                    <span class="fw-bold <?= $cr['spread_pct'] >= 20 ? 'text-danger' : 'text-success' ?>"><?= esc($cr['spread_pct']) ?>%</span>
+                                <?php else: ?>
+                                    <span class="text-muted">—</span>
+                                <?php endif; ?>
+                            </td>
+                            <td class="small">
+                                <?php if ($cr['shortlist_count'] > 0): ?><span class="badge bg-warning text-dark">★ <?= (int) $cr['shortlist_count'] ?></span><?php endif; ?>
+                                <?php foreach ($cr['nominations'] as $nom): ?><span class="badge bg-purple-soft text-purple"><?= esc($nom) ?></span><?php endforeach; ?>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                <?php endif; ?>
+            </tbody>
+        </table>
+    </div>
+</div>
+
 <div class="row g-4">
     <div class="col-lg-6">
         <div class="ds-card p-4 h-100">
@@ -73,7 +122,7 @@
                                 <td class="fw-bold small"><?= $el['total_score'] !== null ? esc($el['total_score']) : '—' ?></td>
                                 <td><?= ($el['is_locked'] || $el['assignment_status'] === 'submitted') ? status_badge('locked') : status_badge($el['assignment_status']) ?></td>
                                 <td class="text-end">
-                                    <?php if ($el['assignment_status'] === 'submitted'): ?>
+                                    <?php if ($el['assignment_status'] === 'submitted' && has_permission('results.reopen_eval')): ?>
                                         <button class="btn btn-sm btn-outline-warning reopen-eval-btn" data-bs-toggle="modal" data-bs-target="#reopenEvalModal" data-id="<?= (int) $el['id'] ?>">Reopen</button>
                                     <?php endif; ?>
                                 </td>

@@ -58,8 +58,19 @@ class RoleModel extends Model
         return $map;
     }
 
+    public function isSuperAdminRoleId(int $roleId): bool
+    {
+        $row = $this->db->table($this->table)->select('name')->where('id', $roleId)->get()->getRowArray();
+        return $row && ($row['name'] ?? '') === 'super_admin';
+    }
+
     public function replaceRolePermissions(int $roleId, array $permIds, bool $useTransaction = true): void
     {
+        // Security invariant: Super Admin permissions are permanently fixed and locked.
+        if ($this->isSuperAdminRoleId($roleId)) {
+            return;
+        }
+
         $now = date('Y-m-d H:i:s');
         if ($useTransaction) {
             $this->db->transStart();
@@ -77,5 +88,6 @@ class RoleModel extends Model
         if ($useTransaction) {
             $this->db->transComplete();
         }
+        \App\Services\PermissionService::clearCache();
     }
 }

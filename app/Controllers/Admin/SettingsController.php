@@ -8,6 +8,8 @@ use App\Models\CollegeModel;
 use App\Models\ExpenseModel;
 use App\Models\RoleModel;
 use App\Models\SystemSettingModel;
+use App\Models\UserModel;
+use App\Services\PermissionService;
 use CodeIgniter\HTTP\RequestInterface;
 use CodeIgniter\HTTP\ResponseInterface;
 use Psr\Log\LoggerInterface;
@@ -19,15 +21,19 @@ class SettingsController extends BaseController
     protected SystemSettingModel $settingModel;
     protected RoleModel $roleModel;
     protected AuditLogModel $auditModel;
+    protected UserModel $userModel;
+    protected PermissionService $permissionService;
 
     public function initController(RequestInterface $request, ResponseInterface $response, LoggerInterface $logger)
     {
         parent::initController($request, $response, $logger);
-        $this->collegeModel = new CollegeModel($this->db);
-        $this->expenseModel = new ExpenseModel($this->db);
-        $this->settingModel = new SystemSettingModel($this->db);
-        $this->roleModel    = new RoleModel($this->db);
-        $this->auditModel   = new AuditLogModel($this->db);
+        $this->collegeModel      = new CollegeModel($this->db);
+        $this->expenseModel      = new ExpenseModel($this->db);
+        $this->settingModel      = new SystemSettingModel($this->db);
+        $this->roleModel         = new RoleModel($this->db);
+        $this->auditModel        = new AuditLogModel($this->db);
+        $this->userModel         = new UserModel($this->db);
+        $this->permissionService = new PermissionService($this->db);
     }
 
     public function colleges(): string
@@ -243,13 +249,48 @@ class SettingsController extends BaseController
 
     public function settings(): string
     {
+        $users        = $this->userModel->getUsersWithRoleAndCollege('');
+        $tabParam     = (string) $this->request->getGet('tab');
+        $activeTab    = in_array($tabParam, ['matrix', 'users', 'config'], true) ? $tabParam : 'matrix';
+        $selectedUid  = (int) ($this->request->getGet('user_id') ?: 0);
+        $selectedUser = null;
+
+        if ($selectedUid > 0) {
+            foreach ($users as $u) {
+                if ((int) $u['id'] === $selectedUid) {
+                    $selectedUser = $u;
+                    break;
+                }
+            }
+        }
+        // Default to first non-super-admin user so Individual Permissions tab is immediately usable
+        if (! $selectedUser) {
+            foreach ($users as $u) {
+                if (($u['role_name'] ?? '') !== 'super_admin') {
+                    $selectedUser = $u;
+                    $selectedUid  = (int) $u['id'];
+                    break;
+                }
+            }
+            if (! $selectedUser && ! empty($users[0])) {
+                $selectedUser = $users[0];
+                $selectedUid  = (int) $users[0]['id'];
+            }
+        }
+
         return $this->appTemplate('admin/settings', [
-            'pageTitle'    => 'Platform Configuration & Permissions',
-            'pageSubtitle' => 'Configure security timeouts, SMTP, registration rules, and RBAC matrix',
-            'settings'     => $this->settingModel->getAllOrdered(),
-            'roles'        => $this->roleModel->getAllOrdered(),
-            'permissions'  => $this->roleModel->getAllPermissionsOrdered(),
-            'rolePerms'    => $this->roleModel->getRolePermissionMap(),
+            'pageTitle'         => 'Platform Configuration & Permissions',
+            'pageSubtitle'      => 'Configure security timeouts, SMTP, granular RBAC matrix, and per-user permission overrides',
+            'settings'          => $this->settingModel->getAllOrdered(),
+            'roles'             => $this->roleModel->getAllOrdered(),
+            'permissions'       => $this->roleModel->getAllPermissionsOrdered(),
+            'rolePerms'         => $this->roleModel->getRolePermissionMap(),
+            'users'             => $users,
+            'overrideSummaries' => $this->permissionService->getAllOverrideSummaries(),
+            'selectedUser'      => $selectedUser,
+            'selectedUserId'    => $selectedUid,
+            'userOverrides'     => $selectedUid > 0 ? $this->permissionService->getUserOverrideMap($selectedUid) : [],
+            'activeTab'         => $activeTab,
         ]);
     }
 
@@ -266,7 +307,7 @@ class SettingsController extends BaseController
             $this->settingModel->updateSetting($k, $v, $this->currentUserId());
         }
         $this->audit->log('settings.update', 'settings', 'Updated platform configuration settings');
-        return redirect()->to(base_url('admin/settings'))->with('success', 'Platform settings saved.');
+        return redirect()->to(base_url('admin/settings?tab=config'))->with('success', 'Platform settings saved.');
     }
 
     public function saveRolePermissions()
@@ -275,6 +316,11 @@ class SettingsController extends BaseController
         $permIds = array_values(array_unique(array_filter(array_map('intval', (array) ($this->request->getPost('permission_ids') ?? [])))));
         if ($roleId <= 0) {
             return redirect()->back()->with('error', 'Invalid role selected.');
+        }
+
+        if ($this->roleModel->isSuperAdminRoleId($roleId)) {
+            $this->audit->log('security.super_admin_lock', 'security', 'Blocked attempt to modify fixed Super Admin role permissions');
+            return redirect()->to(base_url('admin/settings'))->with('error', 'Super Admin access is fixed and locked. Permissions cannot be edited.');
         }
 
         $this->roleModel->replaceRolePermissions($roleId, $permIds);
@@ -289,21 +335,69 @@ class SettingsController extends BaseController
         $validPermIds = array_map('intval', array_column($this->roleModel->getAllPermissionsOrdered(), 'id'));
 
         $this->db->transStart();
+        $editedCount = 0;
         foreach ($roles as $r) {
-            $rid     = (int) $r['id'];
+            $rid = (int) $r['id'];
+            // Security invariant: Super Admin permissions remain fixed, full, and completely immutable
+            if (($r['name'] ?? '') === 'super_admin') {
+                if (isset($postedMatrix[$rid])) {
+                    $this->audit->log('security.super_admin_lock', 'security', 'Ignored tampered matrix payload targeting locked Super Admin role');
+                }
+                continue;
+            }
+
             $rawIds  = array_keys((array) ($postedMatrix[$rid] ?? []));
             $permIds = array_values(array_intersect($validPermIds, array_map('intval', $rawIds)));
 
-            if (($r['name'] ?? '') === 'super_admin') {
-                $permIds = $validPermIds;
-            }
-
             $this->roleModel->replaceRolePermissions($rid, $permIds, false);
+            $editedCount++;
         }
         $this->db->transComplete();
 
-        $this->audit->log('permissions.matrix_update', 'settings', 'Saved full Role Permission Matrix across ' . count($roles) . ' roles');
-        return redirect()->to(base_url('admin/settings'))->with('success', 'Full Role Permission Matrix saved across all roles.');
+        PermissionService::clearCache();
+        $this->audit->log('permissions.matrix_update', 'settings', 'Saved Role Permission Matrix across ' . $editedCount . ' editable roles (Super Admin locked)');
+        return redirect()->to(base_url('admin/settings?tab=matrix'))->with('success', 'Role Permission Matrix saved. Super Admin access remains permanently locked.');
+    }
+
+    public function saveUserPermissions()
+    {
+        $userId      = (int) $this->request->getPost('user_id');
+        $permEffects = (array) ($this->request->getPost('user_perms') ?? []);
+
+        if ($userId <= 0) {
+            return redirect()->to(base_url('admin/settings?tab=users'))->with('error', 'Please select a user account first.');
+        }
+
+        $res = $this->permissionService->replaceUserOverrides($userId, $permEffects, $this->currentUserId());
+        if (empty($res['ok'])) {
+            $this->audit->log('security.user_override_blocked', 'security', 'Blocked invalid individual override for user #' . $userId . ': ' . ($res['error'] ?? ''));
+            return redirect()->to(base_url('admin/settings?tab=users&user_id=' . $userId))->with('error', $res['error'] ?? 'Unable to update user permissions.');
+        }
+
+        $u = $res['user'];
+        $this->audit->log(
+            'permissions.user_override',
+            'settings',
+            "Updated individual permissions for {$u['name']} ({$u['role_display']}): {$res['allow_count']} Allow, {$res['deny_count']} Deny",
+            'user_permissions',
+            $userId
+        );
+
+        return redirect()
+            ->to(base_url('admin/settings?tab=users&user_id=' . $userId))
+            ->with('success', "Individual permissions saved for {$u['name']} ({$res['allow_count']} Allow, {$res['deny_count']} Deny overrides).");
+    }
+
+    public function resetUserPermissions(int $userId)
+    {
+        $res = $this->permissionService->replaceUserOverrides($userId, [], $this->currentUserId());
+        if (empty($res['ok'])) {
+            return redirect()->to(base_url('admin/settings?tab=users&user_id=' . $userId))->with('error', $res['error'] ?? 'Unable to reset user overrides.');
+        }
+
+        $u = $res['user'];
+        $this->audit->log('permissions.user_override_reset', 'settings', "Cleared all individual permission overrides for {$u['name']}", 'user_permissions', $userId);
+        return redirect()->to(base_url('admin/settings?tab=users&user_id=' . $userId))->with('success', "{$u['name']} restored to Role Default permissions.");
     }
 
     public function resetRoleDefaults(int $roleId)
@@ -313,23 +407,69 @@ class SettingsController extends BaseController
             return redirect()->back()->with('error', 'Role not found.');
         }
 
+        if (($role['name'] ?? '') === 'super_admin') {
+            $this->audit->log('security.super_admin_lock', 'security', 'Blocked reset attempt on locked Super Admin role');
+            return redirect()->to(base_url('admin/settings?tab=matrix'))->with('error', 'Super Admin access is fixed and locked and cannot be modified or reset.');
+        }
+
         $allPerms = $this->roleModel->getAllPermissionsOrdered();
         $nameToId = array_column($allPerms, 'id', 'name');
         $defaults = [
-            'super_admin'       => array_keys($nameToId),
-            'college_president' => ['events.create', 'events.manage', 'participants.manage', 'submissions.manage', 'results.calculate', 'reports.view', 'audit.view', 'certificates.manage', 'passes.verify'],
-            'teacher'           => ['events.create', 'events.manage', 'participants.manage', 'submissions.manage', 'rubrics.manage', 'judges.assign', 'results.calculate', 'labs.manage', 'certificates.manage', 'passes.verify', 'expenses.manage', 'reports.view', 'chatbot.manage'],
-            'judge'             => ['evaluations.score'],
-            'student'           => ['student.participate'],
-            'verifier'          => ['passes.verify'],
+            'college_president' => [
+                'events.view', 'events.manage_view', 'events.create', 'events.edit', 'events.status',
+                'events.rounds_add', 'events.rounds_edit', 'events.rounds_delete',
+                'events.rules_add', 'events.rules_delete', 'events.topics_add', 'events.topics_generate',
+                'participants.view', 'participants.kyc_view', 'participants.approve', 'participants.reject',
+                'submissions.view', 'submissions.download', 'submissions.duplicate_scan', 'submissions.duplicate_resolve', 'submissions.repo_verify',
+                'results.view', 'results.calculate', 'results.publish',
+                'labs.view', 'labs.create', 'labs.image_analyze', 'labs.structure_edit',
+                'labs.seat_toggle', 'labs.seat_type', 'labs.seat_rotate', 'labs.seat_move', 'labs.seat_add',
+                'labs.auto_allocate', 'labs.multi_allocate', 'labs.manual_assign', 'labs.unassign',
+                'certificates.view', 'certificates.template_view', 'certificates.design', 'certificates.preview', 'certificates.issue', 'certificates.download', 'certificates.revoke',
+                'passes.scanner_view', 'passes.scan_checkin', 'passes.checkins_view',
+                'expenses.view', 'expenses.attachment_view', 'expenses.export_pdf',
+                'reports.view', 'reports.export_csv', 'reports.export_pdf',
+                'audit.logs_view', 'audit.login_view', 'notifications.broadcast',
+            ],
+            'teacher' => [
+                'events.view', 'events.manage_view', 'events.create', 'events.edit', 'events.status', 'events.delete',
+                'events.rounds_add', 'events.rounds_edit', 'events.rounds_delete',
+                'events.rules_add', 'events.rules_delete', 'events.topics_add', 'events.topics_generate',
+                'participants.view', 'participants.kyc_view', 'participants.approve', 'participants.reject',
+                'submissions.view', 'submissions.download', 'submissions.lock', 'submissions.reopen',
+                'submissions.duplicate_scan', 'submissions.duplicate_resolve', 'submissions.repo_verify',
+                'rubrics.view', 'rubrics.create', 'rubrics.criteria_add', 'rubrics.criteria_delete',
+                'judges.create', 'judges.assign', 'judges.auto_assign',
+                'results.view', 'results.calculate', 'results.reopen_eval', 'results.publish',
+                'labs.view', 'labs.create', 'labs.image_analyze', 'labs.structure_edit',
+                'labs.seat_toggle', 'labs.seat_type', 'labs.seat_rotate', 'labs.seat_move', 'labs.seat_add',
+                'labs.auto_allocate', 'labs.multi_allocate', 'labs.manual_assign', 'labs.unassign',
+                'certificates.view', 'certificates.template_view', 'certificates.design', 'certificates.preview', 'certificates.issue', 'certificates.download', 'certificates.revoke',
+                'passes.scanner_view', 'passes.scan_checkin', 'passes.checkins_view',
+                'expenses.view', 'expenses.attachment_view', 'expenses.export_pdf', 'expenses.create', 'expenses.edit', 'expenses.delete',
+                'reports.view', 'reports.export_csv', 'reports.export_pdf',
+                'chatbot.studio', 'notifications.broadcast',
+            ],
+            'judge'    => ['evaluations.score'],
+            'student'  => [
+                'student.events_browse', 'student.event_register', 'student.teams_view', 'student.teams_add_member',
+                'student.teams_remove_member', 'student.kyc_submit', 'student.submission_view', 'student.submission_submit',
+                'student.passes_view', 'student.results_view', 'student.certificates_view',
+            ],
+            'verifier' => [
+                'passes.scanner_view', 'passes.scan_checkin', 'passes.checkins_view',
+                'labs.view', 'labs.create', 'labs.image_analyze', 'labs.structure_edit',
+                'labs.seat_toggle', 'labs.seat_type', 'labs.seat_rotate', 'labs.seat_move', 'labs.seat_add',
+                'labs.auto_allocate', 'labs.multi_allocate', 'labs.manual_assign', 'labs.unassign',
+            ],
         ];
 
         $names   = $defaults[$role['name']] ?? [];
         $permIds = array_values(array_filter(array_map(static fn ($n) => isset($nameToId[$n]) ? (int) $nameToId[$n] : 0, $names)));
 
         $this->roleModel->replaceRolePermissions($roleId, $permIds);
-        $this->audit->log('permissions.reset', 'settings', 'Reset default permissions for role ' . $role['name']);
-        return redirect()->to(base_url('admin/settings'))->with('success', $role['display_name'] . ' permissions restored to defaults.');
+        $this->audit->log('permissions.reset', 'settings', 'Reset default granular permissions for role ' . $role['name']);
+        return redirect()->to(base_url('admin/settings?tab=matrix'))->with('success', $role['display_name'] . ' permissions restored to defaults.');
     }
 
     public function auditLogs(): string

@@ -23,18 +23,22 @@ class DashboardController extends BaseController
         $judgeId     = $this->currentUserId();
         $assignments = $this->assignmentModel->getBlindAssignmentsForJudge($judgeId);
 
-        $eventIds  = array_unique(array_column($assignments, 'event_id'));
-        $pending   = count(array_filter($assignments, fn ($a) => in_array($a['assignment_status'], ['assigned', 'in_progress', 'reopened'], true)));
-        $completed = count(array_filter($assignments, fn ($a) => $a['assignment_status'] === 'submitted'));
+        $eventIds    = array_unique(array_column($assignments, 'event_id'));
+        $pending     = count(array_filter($assignments, static fn ($a) => in_array($a['assignment_status'], ['assigned', 'in_progress', 'reopened'], true)));
+        $drafts      = count(array_filter($assignments, static fn ($a) => $a['assignment_status'] === 'in_progress'));
+        $completed   = count(array_filter($assignments, static fn ($a) => $a['assignment_status'] === 'submitted'));
+        $shortlisted = count(array_filter($assignments, static fn ($a) => (int) ($a['is_shortlisted'] ?? 0) === 1));
 
         return $this->appTemplate('judge/dashboard', [
-            'pageTitle'      => 'Judge Evaluation Dashboard',
-            'pageSubtitle'   => 'Anonymous project evaluation — participant and team identities are strictly shielded',
-            'assignments'    => $assignments,
-            'eventCount'     => count($eventIds),
-            'pendingCount'   => $pending,
-            'completedCount' => $completed,
-            'notifications'  => $this->notifier->recent($judgeId, 5),
+            'pageTitle'        => 'Judge Evaluation Dashboard',
+            'pageSubtitle'     => 'Anonymous project evaluation — participant and team identities are strictly shielded',
+            'assignments'      => $assignments,
+            'eventCount'       => count($eventIds),
+            'pendingCount'     => $pending,
+            'draftCount'       => $drafts,
+            'completedCount'   => $completed,
+            'shortlistedCount' => $shortlisted,
+            'notifications'    => $this->notifier->recent($judgeId, 5),
         ]);
     }
 }

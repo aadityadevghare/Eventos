@@ -7,9 +7,11 @@
             </a>
         <?php endforeach; ?>
     </div>
-    <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#addUserModal">
-        <i class="bi bi-person-plus-fill me-1"></i> Add Account
-    </button>
+    <?php if (has_permission('users.create')): ?>
+        <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#addUserModal">
+            <i class="bi bi-person-plus-fill me-1"></i> Add Account
+        </button>
+    <?php endif; ?>
 </div>
 
 <div class="ds-card p-4">
@@ -38,22 +40,38 @@
                         <td><?= (int) $u['is_active'] === 1 ? status_badge('active') : status_badge('cancelled') ?></td>
                         <td class="small text-muted"><?= time_ago($u['last_login_at']) ?></td>
                         <td class="text-end text-nowrap">
-                            <button type="button" class="btn btn-sm btn-outline-primary edit-user-btn"
-                                    data-bs-toggle="modal" data-bs-target="#editUserModal"
-                                    data-id="<?= (int) $u['id'] ?>"
-                                    data-name="<?= esc($u['name']) ?>"
-                                    data-role="<?= (int) $u['role_id'] ?>"
-                                    data-college="<?= (int) ($u['college_id'] ?? 0) ?>"
-                                    data-phone="<?= esc($u['phone'] ?? '') ?>"
-                                    data-dept="<?= esc($u['department'] ?? '') ?>">
-                                <i class="bi bi-pencil"></i>
-                            </button>
-                            <form action="<?= base_url('admin/users/toggle/' . $u['id']) ?>" method="post" class="d-inline">
-                                <?= csrf_field() ?>
-                                <button type="submit" class="btn btn-sm btn-outline-warning" title="Activate / Deactivate">
-                                    <i class="bi bi-power"></i>
+                            <?php $rowIsSuper = ($u['role_name'] ?? '') === 'super_admin'; ?>
+                            <?php if (has_role('super_admin')): ?>
+                                <?php if ($rowIsSuper): ?>
+                                    <span class="badge bg-dark text-warning me-1" title="Super Admin access is permanently locked"><i class="bi bi-lock-fill"></i> Locked</span>
+                                <?php else: ?>
+                                    <a href="<?= base_url('admin/settings?tab=users&user_id=' . (int) $u['id']) ?>"
+                                       class="btn btn-sm btn-outline-info"
+                                       title="Assign Individual Permissions">
+                                        <i class="bi bi-shield-plus"></i>
+                                    </a>
+                                <?php endif; ?>
+                            <?php endif; ?>
+                            <?php if (has_permission('users.edit') && (! $rowIsSuper || has_role('super_admin'))): ?>
+                                <button type="button" class="btn btn-sm btn-outline-primary edit-user-btn"
+                                        data-bs-toggle="modal" data-bs-target="#editUserModal"
+                                        data-id="<?= (int) $u['id'] ?>"
+                                        data-name="<?= esc($u['name']) ?>"
+                                        data-role="<?= (int) $u['role_id'] ?>"
+                                        data-college="<?= (int) ($u['college_id'] ?? 0) ?>"
+                                        data-phone="<?= esc($u['phone'] ?? '') ?>"
+                                        data-dept="<?= esc($u['department'] ?? '') ?>">
+                                    <i class="bi bi-pencil"></i>
                                 </button>
-                            </form>
+                            <?php endif; ?>
+                            <?php if (has_permission('users.toggle') && ! $rowIsSuper): ?>
+                                <form action="<?= base_url('admin/users/toggle/' . $u['id']) ?>" method="post" class="d-inline">
+                                    <?= csrf_field() ?>
+                                    <button type="submit" class="btn btn-sm btn-outline-warning" title="Activate / Deactivate">
+                                        <i class="bi bi-power"></i>
+                                    </button>
+                                </form>
+                            <?php endif; ?>
                         </td>
                     </tr>
                 <?php endforeach; ?>

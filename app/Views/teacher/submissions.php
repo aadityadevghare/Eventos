@@ -25,18 +25,22 @@
                         <td class="fw-bold"><?= esc($d['similarity_score']) ?>%</td>
                         <td class="small text-muted"><?= esc($d['details']) ?></td>
                         <td><?= status_badge($d['review_status']) ?></td>
-                        <td class="text-end text-nowrap">
-                            <form action="<?= base_url('teacher/duplicates/review/' . $d['id']) ?>" method="post" class="d-inline">
-                                <?= csrf_field() ?>
-                                <input type="hidden" name="review_status" value="cleared">
-                                <button class="btn btn-sm btn-outline-success">Clear</button>
-                            </form>
-                            <form action="<?= base_url('teacher/duplicates/review/' . $d['id']) ?>" method="post" class="d-inline">
-                                <?= csrf_field() ?>
-                                <input type="hidden" name="review_status" value="confirmed_duplicate">
-                                <button class="btn btn-sm btn-outline-danger">Confirm Dup</button>
-                            </form>
-                        </td>
+                            <td class="text-end text-nowrap">
+                                <?php if (has_permission('submissions.duplicate_resolve')): ?>
+                                    <form action="<?= base_url('teacher/duplicates/review/' . $d['id']) ?>" method="post" class="d-inline">
+                                        <?= csrf_field() ?>
+                                        <input type="hidden" name="review_status" value="cleared">
+                                        <button class="btn btn-sm btn-outline-success">Clear</button>
+                                    </form>
+                                    <form action="<?= base_url('teacher/duplicates/review/' . $d['id']) ?>" method="post" class="d-inline">
+                                        <?= csrf_field() ?>
+                                        <input type="hidden" name="review_status" value="confirmed_duplicate">
+                                        <button class="btn btn-sm btn-outline-danger">Confirm Dup</button>
+                                    </form>
+                                <?php else: ?>
+                                    <span class="text-muted small">View only</span>
+                                <?php endif; ?>
+                            </td>
                     </tr>
                 <?php endforeach; ?>
             </tbody>
@@ -77,17 +81,23 @@
                             </td>
                             <td><?= status_badge($s['status']) ?></td>
                             <td class="text-end text-nowrap">
-                                <form action="<?= base_url('teacher/submissions/check-repo/' . $s['id']) ?>" method="post" class="d-inline">
-                                    <?= csrf_field() ?>
-                                    <button class="btn btn-sm btn-outline-info" title="Check Repo Commit"><i class="bi bi-git"></i> Verify Repo</button>
-                                </form>
-                                <form action="<?= base_url('teacher/submissions/rescan/' . $s['id']) ?>" method="post" class="d-inline">
-                                    <?= csrf_field() ?>
-                                    <button class="btn btn-sm btn-outline-secondary" title="Scan Duplicates"><i class="bi bi-search"></i></button>
-                                </form>
+                                <?php if (has_permission('submissions.repo_verify')): ?>
+                                    <form action="<?= base_url('teacher/submissions/check-repo/' . $s['id']) ?>" method="post" class="d-inline">
+                                        <?= csrf_field() ?>
+                                        <button class="btn btn-sm btn-outline-info" title="Check Repo Commit"><i class="bi bi-git"></i> Verify Repo</button>
+                                    </form>
+                                <?php endif; ?>
+                                <?php if (has_permission('submissions.duplicate_scan')): ?>
+                                    <form action="<?= base_url('teacher/submissions/rescan/' . $s['id']) ?>" method="post" class="d-inline">
+                                        <?= csrf_field() ?>
+                                        <button class="btn btn-sm btn-outline-secondary" title="Scan Duplicates"><i class="bi bi-search"></i></button>
+                                    </form>
+                                <?php endif; ?>
                                 <?php if ((int) $s['is_locked'] === 1 || $s['status'] === 'locked'): ?>
-                                    <button class="btn btn-sm btn-warning reopen-sub-btn" data-bs-toggle="modal" data-bs-target="#reopenSubModal" data-id="<?= (int) $s['id'] ?>">Reopen</button>
-                                <?php else: ?>
+                                    <?php if (has_permission('submissions.reopen')): ?>
+                                        <button class="btn btn-sm btn-warning reopen-sub-btn" data-bs-toggle="modal" data-bs-target="#reopenSubModal" data-id="<?= (int) $s['id'] ?>">Reopen</button>
+                                    <?php endif; ?>
+                                <?php elseif (has_permission('submissions.lock')): ?>
                                     <form action="<?= base_url('teacher/submissions/lock/' . $s['id']) ?>" method="post" class="d-inline">
                                         <?= csrf_field() ?>
                                         <button class="btn btn-sm btn-outline-dark">Lock</button>

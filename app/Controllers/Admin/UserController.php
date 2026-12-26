@@ -62,6 +62,10 @@ class UserController extends BaseController
         $roleId    = (int) $this->request->getPost('role_id');
         $collegeId = $this->request->getPost('college_id') ? (int) $this->request->getPost('college_id') : null;
 
+        if ($this->roleModel->isSuperAdminRoleId($roleId) && ! has_role('super_admin')) {
+            return redirect()->back()->withInput()->with('error', 'Only an active Super Admin can assign the Super Admin role.');
+        }
+
         $newId = $this->userModel->createUserWithRole([
             'college_id'        => $collegeId,
             'role_id'           => $roleId,
@@ -98,6 +102,17 @@ class UserController extends BaseController
 
         $roleId    = (int) $this->request->getPost('role_id');
         $collegeId = $this->request->getPost('college_id') ? (int) $this->request->getPost('college_id') : null;
+
+        // Protect Super Admin accounts from role alteration or unauthorized modification
+        $targetIsSuper = $this->roleModel->isSuperAdminRoleId((int) $user['role_id']);
+        $nextIsSuper   = $this->roleModel->isSuperAdminRoleId($roleId);
+        if (($targetIsSuper || $nextIsSuper) && ! has_role('super_admin')) {
+            return redirect()->back()->with('error', 'Super Admin accounts and roles are locked and cannot be modified by non-Super Admin users.');
+        }
+        if ($targetIsSuper && ! $nextIsSuper) {
+            return redirect()->back()->with('error', 'Super Admin role access is fixed and locked and cannot be downgraded here.');
+        }
+
         $update    = [
             'name'       => trim((string) $this->request->getPost('name')),
             'role_id'    => $roleId,
@@ -130,6 +145,9 @@ class UserController extends BaseController
         $user = $this->userModel->find($id);
         if (! $user) {
             return redirect()->back()->with('error', 'User not found.');
+        }
+        if ($this->roleModel->isSuperAdminRoleId((int) $user['role_id'])) {
+            return redirect()->back()->with('error', 'Super Admin accounts are locked and cannot be deactivated here.');
         }
 
         $next = (int) $user['is_active'] === 1 ? 0 : 1;

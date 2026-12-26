@@ -110,8 +110,102 @@
                 <div class="col-md-2">
                     <button class="btn btn-sm btn-primary w-100">Assign</button>
                 </div>
+                <div class="col-12 mt-1">
+                    <div class="form-check small">
+                        <input class="form-check-input" type="checkbox" name="force_coi" value="1" id="chkForceCoi">
+                        <label class="form-check-label text-muted" for="chkForceCoi">Override same-college Conflict-of-Interest (COI) guard if verified impartial</label>
+                    </div>
+                </div>
             </form>
         </div>
+    </div>
+</div>
+
+<!-- ========================================================================= -->
+<!-- MULTI-JUDGE SCORE VARIANCE, NOMINATIONS & RECUSAL CALIBRATION MONITOR     -->
+<!-- ========================================================================= -->
+<div class="ds-card p-4 mb-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+            <h5 class="fw-bold mb-0"><i class="bi bi-sliders2 text-primary me-2"></i>Multi-Judge Calibration, Shortlists &amp; Recusal Monitor</h5>
+            <div class="small text-muted">Flags submissions with score divergence (&ge;20% spread), blind judge recusals, and category nominations.</div>
+        </div>
+        <span class="badge bg-light text-dark border"><?= count(array_filter($calibrationRows ?? [], static fn ($r) => ! empty($r['needs_review']))) ?> Attention Needed</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-ds table-sm align-middle mb-0">
+            <thead>
+                <tr>
+                    <th>Project (Anon ID)</th>
+                    <th>Round</th>
+                    <th>Judge Scores Breakdown</th>
+                    <th>Spread / Variance</th>
+                    <th>Shortlist &amp; Nominations</th>
+                    <th class="text-end">Calibration</th>
+                </tr>
+            </thead>
+            <tbody>
+                <?php if (empty($calibrationRows)): ?>
+                    <tr><td colspan="6" class="text-center text-muted py-4">No multi-judge evaluation records yet.</td></tr>
+                <?php else: ?>
+                    <?php foreach ($calibrationRows as $cr): ?>
+                        <tr>
+                            <td class="small">
+                                <span class="badge bg-dark font-monospace me-1"><?= esc($cr['anonymous_eval_code']) ?></span>
+                                <strong><?= esc($cr['project_title']) ?></strong>
+                                <div class="text-muted"><?= esc($cr['event_title']) ?></div>
+                            </td>
+                            <td class="small"><?= esc($cr['round_name']) ?></td>
+                            <td class="small">
+                                <?php foreach ($cr['judges'] as $jg): ?>
+                                    <div class="d-flex align-items-center gap-2 mb-1">
+                                        <span><?= esc($jg['judge_name']) ?>:</span>
+                                        <?php if ($jg['status'] === 'recused'): ?>
+                                            <span class="badge bg-danger-subtle text-danger">Recused (<?= esc($jg['recusal_reason']) ?>)</span>
+                                        <?php elseif ($jg['total_score'] !== null): ?>
+                                            <span class="badge bg-light text-dark border fw-bold"><?= esc($jg['total_score']) ?>/<?= esc($cr['max_marks']) ?></span>
+                                        <?php else: ?>
+                                            <?= status_badge($jg['status']) ?>
+                                        <?php endif; ?>
+                                    </div>
+                                <?php endforeach; ?>
+                            </td>
+                            <td class="small">
+                                <?php if ($cr['judges_done'] >= 2): ?>
+                                    <div class="fw-bold <?= $cr['spread_pct'] >= 20 ? 'text-danger' : 'text-success' ?>">
+                                        <?= esc($cr['spread']) ?> pts (<?= esc($cr['spread_pct']) ?>%)
+                                    </div>
+                                    <div class="text-muted">Avg: <?= esc($cr['avg_score']) ?></div>
+                                <?php elseif ($cr['judges_done'] === 1): ?>
+                                    <span class="text-muted">Avg: <?= esc($cr['avg_score']) ?> (1 judge)</span>
+                                <?php else: ?>
+                                    <span class="text-muted">Awaiting scores</span>
+                                <?php endif; ?>
+                            </td>
+                            <td class="small">
+                                <?php if ($cr['shortlist_count'] > 0): ?>
+                                    <span class="badge bg-warning text-dark"><i class="bi bi-star-fill me-1"></i><?= (int) $cr['shortlist_count'] ?></span>
+                                <?php endif; ?>
+                                <?php foreach ($cr['nominations'] as $nom): ?>
+                                    <span class="badge bg-purple-soft text-purple"><?= esc($nom) ?></span>
+                                <?php endforeach; ?>
+                                <?php if ($cr['shortlist_count'] === 0 && empty($cr['nominations'])): ?>
+                                    <span class="text-muted">—</span>
+                                <?php endif; ?>
+                            </td>
+                            <td class="text-end">
+                                <?php if ($cr['needs_review']): ?>
+                                    <span class="badge bg-danger-subtle text-danger mb-1 d-inline-block">Needs Review</span>
+                                    <a href="<?= base_url('teacher/results?event_id=' . $cr['event_id']) ?>" class="btn btn-xs btn-outline-warning py-0 px-2" style="font-size:0.74rem;">Calibrate / Unlock</a>
+                                <?php else: ?>
+                                    <span class="badge bg-success-subtle text-success">Aligned</span>
+                                <?php endif; ?>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                <?php endif; ?>
+            </tbody>
+        </table>
     </div>
 </div>
 

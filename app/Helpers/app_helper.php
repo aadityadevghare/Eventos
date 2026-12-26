@@ -38,31 +38,36 @@ if (! function_exists('has_permission')) {
         if (has_role('super_admin')) {
             return true;
         }
-        $roleName = (string) session()->get('auth_role');
-        if ($roleName === '') {
+        $userId = (int) (session()->get('auth_user_id') ?? 0);
+        if ($userId <= 0) {
             return false;
         }
 
-        // Load live role_permissions once per request so Role Matrix changes apply immediately
-        static $liveRolePerms = [];
-        if (! isset($liveRolePerms[$roleName])) {
-            try {
-                $db   = \Config\Database::connect();
-                $rows = $db->table('role_permissions rp')
-                    ->select('p.name')
-                    ->join('roles r', 'r.id = rp.role_id')
-                    ->join('permissions p', 'p.id = rp.permission_id')
-                    ->where('r.name', $roleName)
-                    ->get()
-                    ->getResultArray();
-                $liveRolePerms[$roleName] = array_column($rows, 'name');
-                session()->set('auth_permissions', $liveRolePerms[$roleName]);
-            } catch (\Throwable $e) {
-                $liveRolePerms[$roleName] = session()->get('auth_permissions') ?? [];
-            }
+        $effective = (new \App\Services\PermissionService())->getEffectivePermissionsForUser($userId);
+        if ($effective !== []) {
+            session()->set('auth_permissions', $effective);
+            return in_array($permission, $effective, true);
         }
 
-        return in_array($permission, $liveRolePerms[$roleName], true);
+        return in_array($permission, (array) (session()->get('auth_permissions') ?? []), true);
+    }
+}
+
+if (! function_exists('has_any_permission')) {
+    /**
+     * @param list<string> $permissions
+     */
+    function has_any_permission(array $permissions): bool
+    {
+        if (has_role('super_admin')) {
+            return true;
+        }
+        foreach ($permissions as $perm) {
+            if (has_permission((string) $perm)) {
+                return true;
+            }
+        }
+        return false;
     }
 }
 
@@ -95,6 +100,7 @@ if (! function_exists('status_badge')) {
             'invalid'             => 'danger',
             'assigned'            => 'info',
             'in_progress'         => 'warning',
+            'recused'             => 'danger',
             'qualified'           => 'success',
             'eliminated'          => 'secondary',
             'cleared'             => 'success',

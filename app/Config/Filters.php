@@ -36,6 +36,7 @@ class Filters extends BaseFilters
         'performance'   => PerformanceMetrics::class,
         'auth'          => \App\Filters\AuthFilter::class,
         'role'          => \App\Filters\RoleFilter::class,
+        'perm'          => \App\Filters\PermissionFilter::class,
         'guest'         => \App\Filters\GuestFilter::class,
     ];
 

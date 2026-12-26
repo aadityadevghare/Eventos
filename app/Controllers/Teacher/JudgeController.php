@@ -91,6 +91,15 @@ class JudgeController extends BaseController
             return redirect()->back()->with('warning', 'Judge is already assigned to this project in this round.');
         }
 
+        $coiReason = $this->judgeAssignmentModel->checkConflictOfInterest($judgeId, $subId);
+        $forceCoi  = (bool) $this->request->getPost('force_coi');
+        if ($coiReason !== null && ! $forceCoi) {
+            return redirect()->back()->withInput()->with(
+                'error',
+                "Conflict of Interest Guard triggered for {$sub['anonymous_eval_code']}: {$coiReason}. Choose another judge or tick 'Override COI Check' if verified impartial."
+            );
+        }
+
         $this->judgeAssignmentModel->insert([
             'event_id'          => $sub['event_id'],
             'round_id'          => $sub['round_id'],
@@ -102,9 +111,14 @@ class JudgeController extends BaseController
         ]);
 
         $this->notifier->send($judgeId, 'New Anonymous Project Assigned', 'Project ' . $sub['anonymous_eval_code'] . ' has been assigned to you for evaluation.', 'evaluation', (int) $sub['event_id'], '/judge/evaluations');
-        $this->audit->log('judge.assign', 'evaluations', "Assigned judge #{$judgeId} to submission #{$subId}");
+        $this->audit->log(
+            $coiReason ? 'judge.assign_coi_override' : 'judge.assign',
+            'evaluations',
+            "Assigned judge #{$judgeId} to submission #{$subId}" . ($coiReason ? " (COI override: {$coiReason})" : '')
+        );
 
-        return redirect()->to(base_url('teacher/rubrics'))->with('success', 'Judge assigned to anonymous project ' . $sub['anonymous_eval_code'] . '.');
+        $msg = 'Judge assigned to anonymous project ' . $sub['anonymous_eval_code'] . '.';
+        return redirect()->to(base_url('teacher/rubrics'))->with($coiReason ? 'warning' : 'success', $coiReason ? "{$msg} (Note: {$coiReason} overridden)" : $msg);
     }
 
     public function autoAssignRound()
@@ -121,14 +135,29 @@ class JudgeController extends BaseController
             return redirect()->back()->with('error', 'Need at least one active judge and one submission in this round.');
         }
 
-        $reqJudges = min(count($judges), max(1, (int) $round['judges_required']));
-        $now       = date('Y-m-d H:i:s');
-        $added     = 0;
-        $jIdx      = 0;
+        $reqJudges       = min(count($judges), max(1, (int) $round['judges_required']));
+        $now             = date('Y-m-d H:i:s');
+        $added           = 0;
+        $coiAvoidedCount = 0;
+        $jIdx            = 0;
 
         foreach ($subs as $sub) {
+            $nonConflicting = [];
+            foreach ($judges as $jRow) {
+                $jid = (int) $jRow['id'];
+                if ($this->judgeAssignmentModel->checkConflictOfInterest($jid, (int) $sub['id']) === null) {
+                    $nonConflicting[] = $jid;
+                } else {
+                    $coiAvoidedCount++;
+                }
+            }
+
+            $candidatePool = count($nonConflicting) >= $reqJudges
+                ? $nonConflicting
+                : array_map(static fn ($j) => (int) $j['id'], $judges);
+
             for ($k = 0; $k < $reqJudges; $k++) {
-                $jid = (int) $judges[($jIdx + $k) % count($judges)]['id'];
+                $jid = (int) $candidatePool[($jIdx + $k) % count($candidatePool)];
                 if (! $this->judgeAssignmentModel->assignmentExists($roundId, $jid, (int) $sub['id'])) {
                     $this->judgeAssignmentModel->insert([
                         'event_id'          => $round['event_id'],
@@ -145,7 +174,7 @@ class JudgeController extends BaseController
             $jIdx++;
         }
 
-        $this->audit->log('judge.auto_assign', 'evaluations', "Auto-assigned {$added} judge-project pairs for round #{$roundId}");
-        return redirect()->to(base_url('teacher/rubrics'))->with('success', "Auto-assignment complete: {$added} new evaluation assignments created.");
+        $this->audit->log('judge.auto_assign', 'evaluations', "Auto-assigned {$added} judge-project pairs for round #{$roundId} (COI conflicts avoided: {$coiAvoidedCount})");
+        return redirect()->to(base_url('teacher/rubrics'))->with('success', "Auto-assignment complete: {$added} new evaluation assignments created (Conflict-of-Interest guard avoided {$coiAvoidedCount} same-college pairing(s)).");
     }
 }

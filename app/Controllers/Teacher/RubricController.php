@@ -41,22 +41,24 @@ class RubricController extends BaseController
             $criteriaMap[(int) $rb['id']] = $this->rubricModel->getCriteria((int) $rb['id']);
         }
 
-        $events      = $this->eventModel->getAllActiveEvents();
-        $judges      = $this->userModel->getJudgesWithWorkload();
-        $rounds      = $this->roundModel->getAllWithEventTitle();
-        $submissions = $this->submissionModel->getAllWithEventAndRound();
-        $assignments = $this->judgeAssignmentModel->getAllWithDetails(60);
+        $events          = $this->eventModel->getAllActiveEvents();
+        $judges          = $this->userModel->getJudgesWithWorkload();
+        $rounds          = $this->roundModel->getAllWithEventTitle();
+        $submissions     = $this->submissionModel->getAllWithEventAndRound();
+        $assignments     = $this->judgeAssignmentModel->getAllWithDetails(80);
+        $calibrationRows = $this->judgeAssignmentModel->getCalibrationMonitor(0);
 
         return $this->appTemplate('teacher/rubrics_judges', [
-            'pageTitle'    => 'Scoring Rubrics & Judge Assignment',
-            'pageSubtitle' => 'Configure evaluation criteria, generate judge credentials, and assign blind evaluations',
-            'rubrics'      => $rubrics,
-            'criteriaMap'  => $criteriaMap,
-            'events'       => $events,
-            'judges'       => $judges,
-            'rounds'       => $rounds,
-            'submissions'  => $submissions,
-            'assignments'  => $assignments,
+            'pageTitle'       => 'Scoring Rubrics & Judge Assignment',
+            'pageSubtitle'    => 'Configure criteria, conflict-of-interest guards, judge assignments & calibration monitor',
+            'rubrics'         => $rubrics,
+            'criteriaMap'     => $criteriaMap,
+            'events'          => $events,
+            'judges'          => $judges,
+            'rounds'          => $rounds,
+            'submissions'     => $submissions,
+            'assignments'     => $assignments,
+            'calibrationRows' => $calibrationRows,
         ]);
     }
 

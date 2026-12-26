@@ -42,15 +42,19 @@
                                 <div class="mt-1">Reg: <?= status_badge($r['approval_status']) ?></div>
                             </td>
                             <td class="text-end text-nowrap">
-                                <form action="<?= base_url('teacher/participants/approve/' . $r['id']) ?>" method="post" class="d-inline">
-                                    <?= csrf_field() ?>
-                                    <button class="btn btn-sm btn-success">Approve</button>
-                                </form>
-                                <form action="<?= base_url('teacher/participants/reject/' . $r['id']) ?>" method="post" class="d-inline">
-                                    <?= csrf_field() ?>
-                                    <input type="hidden" name="reason" value="Invalid or unclear College ID card">
-                                    <button class="btn btn-sm btn-outline-danger" data-confirm="Reject this participant registration?">Reject</button>
-                                </form>
+                                <?php if (has_permission('participants.approve')): ?>
+                                    <form action="<?= base_url('teacher/participants/approve/' . $r['id']) ?>" method="post" class="d-inline">
+                                        <?= csrf_field() ?>
+                                        <button class="btn btn-sm btn-success">Approve</button>
+                                    </form>
+                                <?php endif; ?>
+                                <?php if (has_permission('participants.reject')): ?>
+                                    <form action="<?= base_url('teacher/participants/reject/' . $r['id']) ?>" method="post" class="d-inline">
+                                        <?= csrf_field() ?>
+                                        <input type="hidden" name="reason" value="Invalid or unclear College ID card">
+                                        <button class="btn btn-sm btn-outline-danger" data-confirm="Reject this participant registration?">Reject</button>
+                                    </form>
+                                <?php endif; ?>
                             </td>
                         </tr>
                     <?php endforeach; ?>

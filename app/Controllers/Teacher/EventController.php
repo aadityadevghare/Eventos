@@ -274,7 +274,7 @@ class EventController extends BaseController
 
     public function delete(int $id)
     {
-        if (! has_role(['super_admin', 'college_president', 'teacher'])) {
+        if (! has_permission('events.delete')) {
             return redirect()->back()->with('error', 'Unauthorized.');
         }
         $this->eventModel->update($id, ['deleted_at' => date('Y-m-d H:i:s'), 'is_active' => 0]);

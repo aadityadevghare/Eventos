@@ -7,10 +7,12 @@
         </select>
     </form>
     <div class="d-flex gap-2">
-        <?php if ($activeEventId > 0): ?>
+        <?php if ($activeEventId > 0 && has_permission('expenses.export_pdf')): ?>
             <a href="<?= base_url('expenses/export-pdf/' . $activeEventId) ?>" class="btn btn-sm btn-outline-danger"><i class="bi bi-file-earmark-pdf me-1"></i>Download PDF Report</a>
         <?php endif; ?>
-        <button class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#addExpenseModal"><i class="bi bi-plus-lg me-1"></i>Add Expense</button>
+        <?php if (has_permission('expenses.create')): ?>
+            <button class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#addExpenseModal"><i class="bi bi-plus-lg me-1"></i>Add Expense</button>
+        <?php endif; ?>
     </div>
 </div>
 
@@ -67,22 +69,26 @@
                                         <?php endif; ?>
                                     </td>
                                     <td class="text-end text-nowrap">
-                                        <button type="button" class="btn btn-sm btn-outline-primary edit-exp-btn"
-                                                data-bs-toggle="modal" data-bs-target="#editExpenseModal"
-                                                data-id="<?= (int) $ex['id'] ?>"
-                                                data-cat="<?= (int) $ex['category_id'] ?>"
-                                                data-title="<?= esc($ex['title']) ?>"
-                                                data-desc="<?= esc($ex['description'] ?? '') ?>"
-                                                data-amount="<?= esc($ex['amount']) ?>"
-                                                data-date="<?= esc($ex['expense_date']) ?>"
-                                                data-vendor="<?= esc($ex['vendor_name'] ?? '') ?>"
-                                                data-mode="<?= esc($ex['payment_mode']) ?>">
-                                            <i class="bi bi-pencil"></i>
-                                        </button>
-                                        <form action="<?= base_url('expenses/delete/' . $ex['id']) ?>" method="post" class="d-inline">
-                                            <?= csrf_field() ?>
-                                            <button class="btn btn-sm btn-outline-danger" data-confirm="Delete this expense entry?"><i class="bi bi-trash"></i></button>
-                                        </form>
+                                        <?php if (has_permission('expenses.edit')): ?>
+                                            <button type="button" class="btn btn-sm btn-outline-primary edit-exp-btn"
+                                                    data-bs-toggle="modal" data-bs-target="#editExpenseModal"
+                                                    data-id="<?= (int) $ex['id'] ?>"
+                                                    data-cat="<?= (int) $ex['category_id'] ?>"
+                                                    data-title="<?= esc($ex['title']) ?>"
+                                                    data-desc="<?= esc($ex['description'] ?? '') ?>"
+                                                    data-amount="<?= esc($ex['amount']) ?>"
+                                                    data-date="<?= esc($ex['expense_date']) ?>"
+                                                    data-vendor="<?= esc($ex['vendor_name'] ?? '') ?>"
+                                                    data-mode="<?= esc($ex['payment_mode']) ?>">
+                                                <i class="bi bi-pencil"></i>
+                                            </button>
+                                        <?php endif; ?>
+                                        <?php if (has_permission('expenses.delete')): ?>
+                                            <form action="<?= base_url('expenses/delete/' . $ex['id']) ?>" method="post" class="d-inline">
+                                                <?= csrf_field() ?>
+                                                <button class="btn btn-sm btn-outline-danger" data-confirm="Delete this expense entry?"><i class="bi bi-trash"></i></button>
+                                            </form>
+                                        <?php endif; ?>
                                     </td>
                                 </tr>
                             <?php endforeach; ?>

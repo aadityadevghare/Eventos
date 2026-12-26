@@ -33,30 +33,33 @@ class ResultController extends BaseController
         $events  = $this->eventModel->getAllActiveEvents();
         $eventId = (int) ($this->request->getGet('event_id') ?: ($events[0]['id'] ?? 0));
 
-        $activeEvent  = null;
-        $calculations = [];
-        $approval     = null;
-        $evalLocks    = [];
-        $changeLogs   = [];
+        $activeEvent     = null;
+        $calculations    = [];
+        $approval        = null;
+        $evalLocks       = [];
+        $changeLogs      = [];
+        $calibrationRows = [];
 
         if ($eventId > 0) {
-            $activeEvent  = $this->eventModel->find($eventId);
-            $calculations = $this->resultModel->getCalculationsForEventManage($eventId);
-            $approval     = $this->resultModel->getApprovalByEvent($eventId);
-            $evalLocks    = $this->resultModel->getEvaluationLocksByEvent($eventId);
-            $changeLogs   = $this->resultModel->getChangeLogsByEvent($eventId);
+            $activeEvent     = $this->eventModel->find($eventId);
+            $calculations    = $this->resultModel->getCalculationsForEventManage($eventId);
+            $approval        = $this->resultModel->getApprovalByEvent($eventId);
+            $evalLocks       = $this->resultModel->getEvaluationLocksByEvent($eventId);
+            $changeLogs      = $this->resultModel->getChangeLogsByEvent($eventId);
+            $calibrationRows = $this->judgeAssignmentModel->getCalibrationMonitor($eventId);
         }
 
         return $this->appTemplate('teacher/results', [
-            'pageTitle'     => 'Automated Results & Tamper Audit',
-            'pageSubtitle'  => 'Run backend score aggregation, manage evaluation locks, approve & publish results',
-            'events'        => $events,
-            'activeEvent'   => $activeEvent,
-            'activeEventId' => $eventId,
-            'calculations'  => $calculations,
-            'approval'      => $approval,
-            'evalLocks'     => $evalLocks,
-            'changeLogs'    => $changeLogs,
+            'pageTitle'       => 'Automated Results & Tamper Audit',
+            'pageSubtitle'    => 'Run backend score aggregation, inspect multi-judge variance, approve & publish results',
+            'events'          => $events,
+            'activeEvent'     => $activeEvent,
+            'activeEventId'   => $eventId,
+            'calculations'    => $calculations,
+            'approval'        => $approval,
+            'evalLocks'       => $evalLocks,
+            'changeLogs'      => $changeLogs,
+            'calibrationRows' => $calibrationRows,
         ]);
     }
 

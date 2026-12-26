@@ -1,17 +1,19 @@
 <div class="row g-4">
-    <div class="col-lg-4">
-        <div class="ds-card p-4">
-            <h5 class="fw-bold mb-3">Add Expense Category</h5>
-            <form action="<?= base_url('admin/expense-categories/store') ?>" method="post">
-                <?= csrf_field() ?>
-                <div class="mb-3"><label class="form-label small fw-semibold">Category Name *</label><input type="text" name="name" class="form-control" placeholder="e.g. Cloud Hosting & Domains" required></div>
-                <div class="mb-3"><label class="form-label small fw-semibold">Description</label><textarea name="description" class="form-control" rows="3"></textarea></div>
-                <button type="submit" class="btn btn-primary w-100">Add Expense Type</button>
-            </form>
+    <?php if (has_permission('expense_types.create')): ?>
+        <div class="col-lg-4">
+            <div class="ds-card p-4">
+                <h5 class="fw-bold mb-3">Add Expense Category</h5>
+                <form action="<?= base_url('admin/expense-categories/store') ?>" method="post">
+                    <?= csrf_field() ?>
+                    <div class="mb-3"><label class="form-label small fw-semibold">Category Name *</label><input type="text" name="name" class="form-control" placeholder="e.g. Cloud Hosting & Domains" required></div>
+                    <div class="mb-3"><label class="form-label small fw-semibold">Description</label><textarea name="description" class="form-control" rows="3"></textarea></div>
+                    <button type="submit" class="btn btn-primary w-100">Add Expense Type</button>
+                </form>
+            </div>
         </div>
-    </div>
+    <?php endif; ?>
 
-    <div class="col-lg-8">
+    <div class="<?= has_permission('expense_types.create') ? 'col-lg-8' : 'col-12' ?>">
         <div class="ds-card p-4">
             <h5 class="fw-bold mb-3">Platform Expense Categories (<?= count($categories) ?>)</h5>
             <div class="table-responsive">
@@ -25,15 +27,17 @@
                                 <td><span class="badge bg-light text-dark border"><?= (int) $cat['usage_count'] ?></span></td>
                                 <td><?= (int) $cat['is_active'] === 1 ? status_badge('active') : status_badge('cancelled') ?></td>
                                 <td>
-                                    <button type="button" class="btn btn-sm btn-outline-primary edit-expense-cat-btn"
-                                            data-bs-toggle="modal" data-bs-target="#editExpenseCatModal"
-                                            data-id="<?= (int) $cat['id'] ?>"
-                                            data-name="<?= esc($cat['name']) ?>"
-                                            data-description="<?= esc($cat['description'] ?? '') ?>"
-                                            data-active="<?= (int) $cat['is_active'] ?>"
-                                            title="Edit Expense Category">
-                                        <i class="bi bi-pencil"></i> Edit
-                                    </button>
+                                    <?php if (has_permission('expense_types.edit')): ?>
+                                        <button type="button" class="btn btn-sm btn-outline-primary edit-expense-cat-btn"
+                                                data-bs-toggle="modal" data-bs-target="#editExpenseCatModal"
+                                                data-id="<?= (int) $cat['id'] ?>"
+                                                data-name="<?= esc($cat['name']) ?>"
+                                                data-description="<?= esc($cat['description'] ?? '') ?>"
+                                                data-active="<?= (int) $cat['is_active'] ?>"
+                                                title="Edit Expense Category">
+                                            <i class="bi bi-pencil"></i> Edit
+                                        </button>
+                                    <?php endif; ?>
                                 </td>
                             </tr>
                         <?php endforeach; ?>

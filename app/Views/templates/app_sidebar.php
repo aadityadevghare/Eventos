@@ -8,6 +8,30 @@
         </a>
 
         <div class="ds-nav-scroll">
+            <?php
+            $hasAdminTools = $role === 'super_admin'
+                || has_any_permission([
+                    'users.view', 'users.create', 'users.edit', 'users.toggle',
+                    'colleges.view', 'colleges.create', 'colleges.edit', 'colleges.toggle', 'colleges.delete', 'colleges.restore',
+                    'expense_types.view', 'expense_types.create', 'expense_types.edit',
+                    'audit.logs_view', 'audit.login_view',
+                ]);
+            $hasOpsTools = has_any_permission([
+                'events.view', 'events.manage_view', 'events.create', 'events.edit', 'events.status', 'events.delete',
+                'events.rounds_add', 'events.rounds_edit', 'events.rounds_delete', 'events.rules_add', 'events.rules_delete', 'events.topics_add', 'events.topics_generate',
+                'participants.view', 'participants.kyc_view', 'participants.approve', 'participants.reject',
+                'submissions.view', 'submissions.download', 'submissions.lock', 'submissions.reopen', 'submissions.duplicate_scan', 'submissions.duplicate_resolve', 'submissions.repo_verify',
+                'rubrics.view', 'rubrics.create', 'rubrics.criteria_add', 'rubrics.criteria_delete', 'judges.create', 'judges.assign', 'judges.auto_assign',
+                'results.view', 'results.calculate', 'results.reopen_eval', 'results.publish',
+                'labs.view', 'labs.create', 'labs.image_analyze', 'labs.structure_edit', 'labs.seat_toggle', 'labs.seat_type', 'labs.seat_rotate', 'labs.seat_move', 'labs.seat_add', 'labs.auto_allocate', 'labs.multi_allocate', 'labs.manual_assign', 'labs.unassign',
+                'certificates.view', 'certificates.template_view', 'certificates.design', 'certificates.preview', 'certificates.issue', 'certificates.download', 'certificates.revoke',
+                'passes.scanner_view', 'passes.scan_checkin', 'passes.checkins_view',
+                'expenses.view', 'expenses.attachment_view', 'expenses.export_pdf', 'expenses.create', 'expenses.edit', 'expenses.delete',
+                'reports.view', 'reports.export_csv', 'reports.export_pdf',
+                'chatbot.studio',
+            ]);
+            ?>
+
             <?php if ($role === 'super_admin'): ?>
                 <div class="ds-nav-section">Platform Control</div>
                 <a href="<?= base_url('admin/dashboard') ?>" class="ds-nav-link <?= $isActive('admin/dashboard') ?>"><i class="bi bi-grid-1x2-fill"></i> Dashboard</a>
@@ -16,68 +40,102 @@
                 <a href="<?= base_url('admin/expense-categories') ?>" class="ds-nav-link <?= $isActive('admin/expense-categories') ?>"><i class="bi bi-tags-fill"></i> Expense Types</a>
                 <a href="<?= base_url('admin/settings') ?>" class="ds-nav-link <?= $isActive('admin/settings') ?>"><i class="bi bi-sliders"></i> Platform Settings</a>
                 <a href="<?= base_url('admin/audit-logs') ?>" class="ds-nav-link <?= $isActive('admin/audit-logs') ?>"><i class="bi bi-shield-check"></i> Audit & Security Logs</a>
+            <?php else: ?>
+                <?php if ($role === 'college_president'): ?>
+                    <div class="ds-nav-section">Executive Overview</div>
+                    <a href="<?= base_url('president/dashboard') ?>" class="ds-nav-link <?= $isActive('president/dashboard') ?>"><i class="bi bi-grid-1x2-fill"></i> College Dashboard</a>
+                <?php elseif ($role === 'teacher'): ?>
+                    <div class="ds-nav-section">Coordinator Workspace</div>
+                    <a href="<?= base_url('teacher/dashboard') ?>" class="ds-nav-link <?= $isActive('teacher/dashboard') ?>"><i class="bi bi-grid-1x2-fill"></i> Dashboard</a>
+                <?php elseif ($role === 'judge'): ?>
+                    <div class="ds-nav-section">Anonymous Judging</div>
+                    <a href="<?= base_url('judge/dashboard') ?>" class="ds-nav-link <?= $isActive('judge/dashboard') ?>"><i class="bi bi-grid-1x2-fill"></i> Judge Dashboard</a>
+                    <?php if (has_permission('evaluations.score')): ?>
+                        <a href="<?= base_url('judge/evaluations') ?>" class="ds-nav-link <?= $isActive('judge/evaluations') ?>"><i class="bi bi-shield-lock-fill"></i> Blind Evaluations</a>
+                    <?php endif; ?>
+                <?php elseif ($role === 'student'): ?>
+                    <div class="ds-nav-section">Participant Portal</div>
+                    <a href="<?= base_url('student/dashboard') ?>" class="ds-nav-link <?= $isActive('student/dashboard') ?>"><i class="bi bi-grid-1x2-fill"></i> My Dashboard</a>
+                    <?php if (has_any_permission(['student.events_browse', 'student.event_register'])): ?>
+                        <a href="<?= base_url('student/events') ?>" class="ds-nav-link <?= $isActive('student/events') ?>"><i class="bi bi-compass"></i> Browse & Register</a>
+                    <?php endif; ?>
+                    <?php if (has_any_permission(['student.teams_view', 'student.teams_add_member', 'student.teams_remove_member', 'student.kyc_submit'])): ?>
+                        <a href="<?= base_url('student/teams') ?>" class="ds-nav-link <?= $isActive('student/teams') ?>"><i class="bi bi-people-fill"></i> Teams & KYC</a>
+                    <?php endif; ?>
+                    <?php if (has_any_permission(['student.submission_view', 'student.submission_submit'])): ?>
+                        <a href="<?= base_url('student/submissions') ?>" class="ds-nav-link <?= $isActive('student/submissions') ?>"><i class="bi bi-cloud-arrow-up-fill"></i> Project Submissions</a>
+                    <?php endif; ?>
+                    <?php if (has_permission('student.passes_view')): ?>
+                        <a href="<?= base_url('student/passes') ?>" class="ds-nav-link <?= $isActive('student/passes') ?>"><i class="bi bi-qr-code"></i> Event Passes</a>
+                    <?php endif; ?>
+                    <?php if (has_permission('student.results_view')): ?>
+                        <a href="<?= base_url('student/results') ?>" class="ds-nav-link <?= $isActive('student/results') ?>"><i class="bi bi-bar-chart-steps"></i> Marks & Results</a>
+                    <?php endif; ?>
+                    <?php if (has_permission('student.certificates_view')): ?>
+                        <a href="<?= base_url('student/certificates') ?>" class="ds-nav-link <?= $isActive('student/certificates') ?>"><i class="bi bi-award-fill"></i> My Certificates</a>
+                    <?php endif; ?>
+                    <?php if (has_any_permission(['student.passes_view', 'student.results_view', 'labs.view'])): ?>
+                        <a href="<?= base_url('laboratories/viewer') ?>" class="ds-nav-link <?= $isActive('laboratories/viewer') ?>"><i class="bi bi-box"></i> 3D Lab Seating</a>
+                    <?php endif; ?>
+                <?php elseif ($role === 'verifier'): ?>
+                    <div class="ds-nav-section">Core Committee &amp; Gate</div>
+                <?php endif; ?>
+
+                <?php if ($hasAdminTools && $role !== 'super_admin'): ?>
+                    <div class="ds-nav-section">Granted Administration</div>
+                    <?php if (has_any_permission(['users.view', 'users.create', 'users.edit', 'users.toggle'])): ?>
+                        <a href="<?= base_url('admin/users') ?>" class="ds-nav-link <?= $isActive('admin/users') ?>"><i class="bi bi-people-fill"></i> User &amp; Role Accounts</a>
+                    <?php endif; ?>
+                    <?php if (has_any_permission(['colleges.view', 'colleges.create', 'colleges.edit', 'colleges.toggle', 'colleges.delete', 'colleges.restore'])): ?>
+                        <a href="<?= base_url('admin/colleges') ?>" class="ds-nav-link <?= $isActive('admin/colleges') ?>"><i class="bi bi-building-fill"></i> Colleges</a>
+                    <?php endif; ?>
+                    <?php if (has_any_permission(['expense_types.view', 'expense_types.create', 'expense_types.edit'])): ?>
+                        <a href="<?= base_url('admin/expense-categories') ?>" class="ds-nav-link <?= $isActive('admin/expense-categories') ?>"><i class="bi bi-tags-fill"></i> Expense Types</a>
+                    <?php endif; ?>
+                    <?php if (has_any_permission(['audit.logs_view', 'audit.login_view'])): ?>
+                        <a href="<?= base_url('admin/audit-logs') ?>" class="ds-nav-link <?= $isActive('admin/audit-logs') ?>"><i class="bi bi-shield-check"></i> Audit &amp; Security Logs</a>
+                    <?php endif; ?>
+                <?php endif; ?>
+            <?php endif; ?>
+
+            <?php if ($hasOpsTools): ?>
                 <div class="ds-nav-section">Operations</div>
-                <a href="<?= base_url('teacher/events') ?>" class="ds-nav-link <?= $isActive('teacher/events') ?>"><i class="bi bi-calendar-event"></i> All Events</a>
-                <a href="<?= base_url('teacher/participants') ?>" class="ds-nav-link <?= $isActive('teacher/participants') ?>"><i class="bi bi-person-badge"></i> Registrations & KYC</a>
-                <a href="<?= base_url('teacher/submissions') ?>" class="ds-nav-link <?= $isActive('teacher/submissions') ?>"><i class="bi bi-folder-check"></i> Submissions & Integrity</a>
-                <a href="<?= base_url('teacher/rubrics') ?>" class="ds-nav-link <?= $isActive('teacher/rubrics') ?>"><i class="bi bi-list-check"></i> Rubrics & Judges</a>
-                <a href="<?= base_url('teacher/results') ?>" class="ds-nav-link <?= $isActive('teacher/results') ?>"><i class="bi bi-trophy"></i> Results & Audit</a>
-                <a href="<?= base_url('laboratories') ?>" class="ds-nav-link <?= $isActive('laboratories') ?>"><i class="bi bi-pc-display"></i> 3D Lab Allocation</a>
-                <a href="<?= base_url('certificates') ?>" class="ds-nav-link <?= $isActive('certificates') ?>"><i class="bi bi-award"></i> Certificates</a>
-                <a href="<?= base_url('passes/scanner') ?>" class="ds-nav-link <?= $isActive('passes') ?>"><i class="bi bi-qr-code-scan"></i> Event Pass Scanner</a>
-                <a href="<?= base_url('expenses') ?>" class="ds-nav-link <?= $isActive('expenses') ?>"><i class="bi bi-cash-stack"></i> Expense Management</a>
-                <a href="<?= base_url('reports') ?>" class="ds-nav-link <?= $isActive('reports') ?>"><i class="bi bi-bar-chart-line"></i> Reports & Analytics</a>
-                <a href="<?= base_url('chatbot/manage') ?>" class="ds-nav-link <?= $isActive('chatbot/manage') ?>"><i class="bi bi-stars"></i> AI Insights Studio</a>
-
-            <?php elseif ($role === 'college_president'): ?>
-                <div class="ds-nav-section">Executive Overview</div>
-                <a href="<?= base_url('president/dashboard') ?>" class="ds-nav-link <?= $isActive('president/dashboard') ?>"><i class="bi bi-grid-1x2-fill"></i> College Dashboard</a>
-                <a href="<?= base_url('teacher/events') ?>" class="ds-nav-link <?= $isActive('teacher/events') ?>"><i class="bi bi-calendar-event"></i> College Events</a>
-                <a href="<?= base_url('teacher/participants') ?>" class="ds-nav-link <?= $isActive('teacher/participants') ?>"><i class="bi bi-people"></i> Participants & KYC</a>
-                <a href="<?= base_url('teacher/results') ?>" class="ds-nav-link <?= $isActive('teacher/results') ?>"><i class="bi bi-trophy"></i> Evaluation & Results</a>
-                <a href="<?= base_url('laboratories') ?>" class="ds-nav-link <?= $isActive('laboratories') ?>"><i class="bi bi-pc-display"></i> 3D Lab Allocation</a>
-                <a href="<?= base_url('expenses') ?>" class="ds-nav-link <?= $isActive('expenses') ?>"><i class="bi bi-receipt"></i> Expense Review</a>
-                <a href="<?= base_url('certificates') ?>" class="ds-nav-link <?= $isActive('certificates') ?>"><i class="bi bi-award"></i> Certificates</a>
-                <a href="<?= base_url('passes/scanner') ?>" class="ds-nav-link <?= $isActive('passes') ?>"><i class="bi bi-qr-code-scan"></i> Pass Check-In</a>
-                <a href="<?= base_url('reports') ?>" class="ds-nav-link <?= $isActive('reports') ?>"><i class="bi bi-graph-up-arrow"></i> Analytics & Reports</a>
-
-            <?php elseif ($role === 'teacher'): ?>
-                <div class="ds-nav-section">Coordinator Workspace</div>
-                <a href="<?= base_url('teacher/dashboard') ?>" class="ds-nav-link <?= $isActive('teacher/dashboard') ?>"><i class="bi bi-grid-1x2-fill"></i> Dashboard</a>
-                <a href="<?= base_url('teacher/events') ?>" class="ds-nav-link <?= $isActive('teacher/events') ?>"><i class="bi bi-calendar-plus"></i> Events & Rounds</a>
-                <a href="<?= base_url('teacher/participants') ?>" class="ds-nav-link <?= $isActive('teacher/participants') ?>"><i class="bi bi-person-check"></i> Registrations & KYC</a>
-                <a href="<?= base_url('teacher/submissions') ?>" class="ds-nav-link <?= $isActive('teacher/submissions') ?>"><i class="bi bi-git"></i> Submissions & Integrity</a>
-                <a href="<?= base_url('teacher/rubrics') ?>" class="ds-nav-link <?= $isActive('teacher/rubrics') ?>"><i class="bi bi-clipboard2-check"></i> Rubrics & Judges</a>
-                <a href="<?= base_url('teacher/results') ?>" class="ds-nav-link <?= $isActive('teacher/results') ?>"><i class="bi bi-trophy-fill"></i> Results & Audit</a>
-                <div class="ds-nav-section">Automation & Operations</div>
-                <a href="<?= base_url('laboratories') ?>" class="ds-nav-link <?= $isActive('laboratories') ?>"><i class="bi bi-pc-display-horizontal"></i> 3D Lab Allocation</a>
-                <a href="<?= base_url('certificates') ?>" class="ds-nav-link <?= $isActive('certificates') ?>"><i class="bi bi-award-fill"></i> Certificates</a>
-                <a href="<?= base_url('passes/scanner') ?>" class="ds-nav-link <?= $isActive('passes') ?>"><i class="bi bi-qr-code-scan"></i> Event Pass Scanner</a>
-                <a href="<?= base_url('expenses') ?>" class="ds-nav-link <?= $isActive('expenses') ?>"><i class="bi bi-wallet2"></i> Expense Management</a>
-                <a href="<?= base_url('reports') ?>" class="ds-nav-link <?= $isActive('reports') ?>"><i class="bi bi-bar-chart-fill"></i> Reports & Exports</a>
-                <a href="<?= base_url('chatbot/manage') ?>" class="ds-nav-link <?= $isActive('chatbot/manage') ?>"><i class="bi bi-stars"></i> AI Insights Studio</a>
-
-            <?php elseif ($role === 'judge'): ?>
-                <div class="ds-nav-section">Anonymous Judging</div>
-                <a href="<?= base_url('judge/dashboard') ?>" class="ds-nav-link <?= $isActive('judge/dashboard') ?>"><i class="bi bi-grid-1x2-fill"></i> Judge Dashboard</a>
-                <a href="<?= base_url('judge/evaluations') ?>" class="ds-nav-link <?= $isActive('judge/evaluations') ?>"><i class="bi bi-shield-lock-fill"></i> Blind Evaluations</a>
-
-            <?php elseif ($role === 'student'): ?>
-                <div class="ds-nav-section">Participant Portal</div>
-                <a href="<?= base_url('student/dashboard') ?>" class="ds-nav-link <?= $isActive('student/dashboard') ?>"><i class="bi bi-grid-1x2-fill"></i> My Dashboard</a>
-                <a href="<?= base_url('student/events') ?>" class="ds-nav-link <?= $isActive('student/events') ?>"><i class="bi bi-compass"></i> Browse & Register</a>
-                <a href="<?= base_url('student/teams') ?>" class="ds-nav-link <?= $isActive('student/teams') ?>"><i class="bi bi-people-fill"></i> Teams & KYC</a>
-                <a href="<?= base_url('student/submissions') ?>" class="ds-nav-link <?= $isActive('student/submissions') ?>"><i class="bi bi-cloud-arrow-up-fill"></i> Project Submissions</a>
-                <a href="<?= base_url('student/passes') ?>" class="ds-nav-link <?= $isActive('student/passes') ?>"><i class="bi bi-qr-code"></i> Event Passes</a>
-                <a href="<?= base_url('student/results') ?>" class="ds-nav-link <?= $isActive('student/results') ?>"><i class="bi bi-bar-chart-steps"></i> Marks & Results</a>
-                <a href="<?= base_url('student/certificates') ?>" class="ds-nav-link <?= $isActive('student/certificates') ?>"><i class="bi bi-award-fill"></i> My Certificates</a>
-                <a href="<?= base_url('laboratories/viewer') ?>" class="ds-nav-link <?= $isActive('laboratories/viewer') ?>"><i class="bi bi-box"></i> 3D Lab Seating</a>
-
-            <?php elseif ($role === 'verifier'): ?>
-                <div class="ds-nav-section">Core Committee &amp; Gate</div>
-                <a href="<?= base_url('passes/scanner') ?>" class="ds-nav-link <?= $isActive('passes/scanner') ?>"><i class="bi bi-qr-code-scan"></i> QR Pass Scanner</a>
-                <a href="<?= base_url('passes/checkins') ?>" class="ds-nav-link <?= $isActive('passes/checkins') ?>"><i class="bi bi-list-check"></i> Check-In Log</a>
-                <a href="<?= base_url('laboratories') ?>" class="ds-nav-link <?= $isActive('laboratories') ?>"><i class="bi bi-pc-display"></i> 3D Lab Allocation</a>
+                <?php if (has_any_permission(['events.view', 'events.create', 'events.edit', 'events.delete'])): ?>
+                    <a href="<?= base_url('teacher/events') ?>" class="ds-nav-link <?= $isActive('teacher/events') ?>"><i class="bi bi-calendar-event"></i> Events &amp; Rounds</a>
+                <?php endif; ?>
+                <?php if (has_any_permission(['participants.view', 'participants.approve', 'participants.reject'])): ?>
+                    <a href="<?= base_url('teacher/participants') ?>" class="ds-nav-link <?= $isActive('teacher/participants') ?>"><i class="bi bi-person-badge"></i> Registrations &amp; KYC</a>
+                <?php endif; ?>
+                <?php if (has_any_permission(['submissions.view', 'submissions.lock', 'submissions.reopen', 'submissions.duplicate_scan', 'submissions.duplicate_resolve', 'submissions.repo_verify'])): ?>
+                    <a href="<?= base_url('teacher/submissions') ?>" class="ds-nav-link <?= $isActive('teacher/submissions') ?>"><i class="bi bi-folder-check"></i> Submissions &amp; Integrity</a>
+                <?php endif; ?>
+                <?php if (has_any_permission(['rubrics.view', 'rubrics.create', 'rubrics.criteria_add', 'rubrics.criteria_delete', 'judges.create', 'judges.assign', 'judges.auto_assign'])): ?>
+                    <a href="<?= base_url('teacher/rubrics') ?>" class="ds-nav-link <?= $isActive('teacher/rubrics') ?>"><i class="bi bi-list-check"></i> Rubrics &amp; Judges</a>
+                <?php endif; ?>
+                <?php if (has_any_permission(['results.view', 'results.calculate', 'results.reopen_eval', 'results.publish'])): ?>
+                    <a href="<?= base_url('teacher/results') ?>" class="ds-nav-link <?= $isActive('teacher/results') ?>"><i class="bi bi-trophy"></i> Results &amp; Audit</a>
+                <?php endif; ?>
+                <?php if (has_any_permission(['labs.view', 'labs.create', 'labs.image_analyze', 'labs.structure_edit', 'labs.auto_allocate', 'labs.multi_allocate', 'labs.manual_assign'])): ?>
+                    <a href="<?= base_url('laboratories') ?>" class="ds-nav-link <?= $isActive('laboratories') ?>"><i class="bi bi-pc-display"></i> 3D Lab Allocation</a>
+                <?php endif; ?>
+                <?php if (has_any_permission(['certificates.view', 'certificates.template_view', 'certificates.design', 'certificates.issue', 'certificates.revoke'])): ?>
+                    <a href="<?= base_url('certificates') ?>" class="ds-nav-link <?= $isActive('certificates') ?>"><i class="bi bi-award"></i> Certificates</a>
+                <?php endif; ?>
+                <?php if (has_permission('passes.scanner_view')): ?>
+                    <a href="<?= base_url('passes/scanner') ?>" class="ds-nav-link <?= $isActive('passes/scanner') ?>"><i class="bi bi-qr-code-scan"></i> Event Pass Scanner</a>
+                <?php endif; ?>
+                <?php if (has_permission('passes.checkins_view')): ?>
+                    <a href="<?= base_url('passes/checkins') ?>" class="ds-nav-link <?= $isActive('passes/checkins') ?>"><i class="bi bi-list-check"></i> Check-In Log</a>
+                <?php endif; ?>
+                <?php if (has_any_permission(['expenses.view', 'expenses.create', 'expenses.edit', 'expenses.delete'])): ?>
+                    <a href="<?= base_url('expenses') ?>" class="ds-nav-link <?= $isActive('expenses') ?>"><i class="bi bi-cash-stack"></i> Expense Management</a>
+                <?php endif; ?>
+                <?php if (has_any_permission(['reports.view', 'reports.export_csv', 'reports.export_pdf'])): ?>
+                    <a href="<?= base_url('reports') ?>" class="ds-nav-link <?= $isActive('reports') ?>"><i class="bi bi-bar-chart-line"></i> Reports &amp; Analytics</a>
+                <?php endif; ?>
+                <?php if (has_permission('chatbot.studio')): ?>
+                    <a href="<?= base_url('chatbot/manage') ?>" class="ds-nav-link <?= $isActive('chatbot/manage') ?>"><i class="bi bi-stars"></i> AI Insights Studio</a>
+                <?php endif; ?>
             <?php endif; ?>
 
             <div class="ds-nav-section">General</div>

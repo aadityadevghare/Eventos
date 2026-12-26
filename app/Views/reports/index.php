@@ -8,12 +8,16 @@
         </select>
     </form>
 
-    <?php if ($activeEventId > 0): ?>
+    <?php if ($activeEventId > 0 && has_any_permission(['reports.export_csv', 'reports.export_pdf'])): ?>
         <div class="d-flex flex-wrap gap-2">
-            <a href="<?= base_url("reports/export-csv/{$activeEventId}/winners") ?>" class="btn btn-sm btn-outline-success"><i class="bi bi-filetype-csv me-1"></i>Winners CSV</a>
-            <a href="<?= base_url("reports/export-pdf/{$activeEventId}/winners") ?>" class="btn btn-sm btn-outline-danger"><i class="bi bi-file-earmark-pdf me-1"></i>Winners PDF</a>
-            <a href="<?= base_url("reports/export-csv/{$activeEventId}/participants") ?>" class="btn btn-sm btn-outline-primary"><i class="bi bi-filetype-csv me-1"></i>Participants CSV</a>
-            <a href="<?= base_url("reports/export-csv/{$activeEventId}/certificates") ?>" class="btn btn-sm btn-outline-dark"><i class="bi bi-filetype-csv me-1"></i>Certificates CSV</a>
+            <?php if (has_permission('reports.export_csv')): ?>
+                <a href="<?= base_url("reports/export-csv/{$activeEventId}/winners") ?>" class="btn btn-sm btn-outline-success"><i class="bi bi-filetype-csv me-1"></i>Winners CSV</a>
+                <a href="<?= base_url("reports/export-csv/{$activeEventId}/participants") ?>" class="btn btn-sm btn-outline-primary"><i class="bi bi-filetype-csv me-1"></i>Participants CSV</a>
+                <a href="<?= base_url("reports/export-csv/{$activeEventId}/certificates") ?>" class="btn btn-sm btn-outline-dark"><i class="bi bi-filetype-csv me-1"></i>Certificates CSV</a>
+            <?php endif; ?>
+            <?php if (has_permission('reports.export_pdf')): ?>
+                <a href="<?= base_url("reports/export-pdf/{$activeEventId}/winners") ?>" class="btn btn-sm btn-outline-danger"><i class="bi bi-file-earmark-pdf me-1"></i>Winners PDF</a>
+            <?php endif; ?>
         </div>
     <?php endif; ?>
 </div>

@@ -8,7 +8,7 @@
     </form>
 
     <div class="d-flex gap-2">
-        <?php if ($activeEventId > 0): ?>
+        <?php if ($activeEventId > 0 && has_permission('certificates.issue')): ?>
             <form action="<?= base_url('certificates/generate/' . $activeEventId) ?>" method="post">
                 <?= csrf_field() ?>
                 <button class="btn btn-sm btn-success" data-confirm="Auto-generate Participation and Winner certificates for approved participants?">
@@ -16,7 +16,9 @@
                 </button>
             </form>
         <?php endif; ?>
-        <button class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#addTplModal"><i class="bi bi-palette me-1"></i>Design Template</button>
+        <?php if (has_permission('certificates.design')): ?>
+            <button class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#addTplModal"><i class="bi bi-palette me-1"></i>Design Template</button>
+        <?php endif; ?>
     </div>
 </div>
 
@@ -28,7 +30,9 @@
                 <div class="border rounded-3 p-3 mb-2">
                     <div class="fw-bold small"><?= esc($t['title']) ?></div>
                     <div class="text-muted mb-2" style="font-size:0.75rem;">Category: <?= esc($t['category']) ?> &middot; Signatory: <?= esc($t['signatory_name']) ?></div>
-                    <a href="<?= base_url('certificates/template/preview/' . $t['id']) ?>" target="_blank" class="btn btn-sm btn-outline-primary">Preview HTML</a>
+                    <?php if (has_permission('certificates.preview')): ?>
+                        <a href="<?= base_url('certificates/template/preview/' . $t['id']) ?>" target="_blank" class="btn btn-sm btn-outline-primary">Preview HTML</a>
+                    <?php endif; ?>
                 </div>
             <?php endforeach; ?>
         </div>
@@ -60,13 +64,15 @@
                                     </td>
                                     <td><?= status_badge($c['status']) ?></td>
                                     <td class="text-end text-nowrap">
-                                        <a href="<?= base_url('certificates/download/' . $c['id']) ?>" class="btn btn-sm btn-outline-primary" title="Download PDF"><i class="bi bi-file-earmark-pdf"></i></a>
+                                        <?php if (has_permission('certificates.download')): ?>
+                                            <a href="<?= base_url('certificates/download/' . $c['id']) ?>" class="btn btn-sm btn-outline-primary" title="Download PDF"><i class="bi bi-file-earmark-pdf"></i></a>
+                                        <?php endif; ?>
                                         <a href="<?= base_url('verify-certificate?uid=' . urlencode($c['certificate_uid'])) ?>" target="_blank" class="btn btn-sm btn-outline-secondary" title="Public Verify"><i class="bi bi-patch-check"></i></a>
-                                        <?php if ($c['status'] === 'valid'): ?>
+                                        <?php if ($c['status'] === 'valid' && has_permission('certificates.revoke')): ?>
                                             <form action="<?= base_url('certificates/revoke/' . $c['id']) ?>" method="post" class="d-inline">
                                                 <?= csrf_field() ?>
                                                 <input type="hidden" name="reason" value="Revoked by coordinator">
-                                                <button class="btn btn-sm btn-outline-danger" data-confirm="Revoke this certificate permanently?"><i class="bi bi-slash-circle"></i></button>
+                                                <button class="btn btn-sm btn-outline-danger" title="Revoke Certificate" data-confirm="Revoke this certificate permanently?"><i class="bi bi-slash-circle"></i></button>
                                             </form>
                                         <?php endif; ?>
                                     </td>

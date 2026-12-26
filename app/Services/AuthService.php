@@ -137,14 +137,8 @@ class AuthService
         $now        = date('Y-m-d H:i:s');
         $expiresAt  = date('Y-m-d H:i:s', time() + ($timeoutMin * 60));
 
-        // Fetch permissions for user's role
-        $perms = $this->db->table('role_permissions rp')
-            ->select('p.name')
-            ->join('permissions p', 'p.id = rp.permission_id')
-            ->where('rp.role_id', $user['role_id'])
-            ->get()
-            ->getResultArray();
-        $permList = array_column($perms, 'name');
+        // Fetch effective permissions (Role Defaults + Individual User Overrides; Super Admin always full)
+        $permList = (new PermissionService($this->db))->getEffectivePermissionsForUser((int) $user['id'], true);
 
         $session->set([
             'auth_logged_in'     => true,

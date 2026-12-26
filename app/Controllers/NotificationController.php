@@ -32,7 +32,7 @@ class NotificationController extends BaseController
     public function index(): string
     {
         $userId       = $this->currentUserId();
-        $canBroadcast = has_role(['super_admin', 'teacher', 'college_president']);
+        $canBroadcast = has_permission('notifications.broadcast');
         $items        = $this->notificationModel->getForUser($userId, 100);
         $deliveryLogs = $this->notificationModel->getRecentDeliveryLogs(40, $canBroadcast ? null : $userId);
 
@@ -78,7 +78,7 @@ class NotificationController extends BaseController
 
     public function broadcast()
     {
-        if (! has_role(['super_admin', 'teacher', 'college_president'])) {
+        if (! has_permission('notifications.broadcast')) {
             return redirect()->back()->with('error', 'Unauthorized to broadcast alerts.');
         }
 
