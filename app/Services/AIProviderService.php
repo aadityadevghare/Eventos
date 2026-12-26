@@ -71,7 +71,11 @@ class AIProviderService
         )), '/');
         $rawOllamaBaseUrl = trim((string) (
             $config['ollama_base_url']
-            ?? $this->readEnv(['app.ollamaBaseUrl', 'app_ollamaBaseUrl', 'OLLAMA_BASE_URL'], (string) ($appCfg->ollamaBaseUrl ?? 'http://127.0.0.1:11434'))
+            ?? $config['ollama_url']
+            ?? $this->readEnv(
+                ['app.ollamaBaseUrl', 'app_ollamaBaseUrl', 'app.ollamaUrl', 'app_ollamaUrl', 'OLLAMA_BASE_URL', 'OLLAMA_HOST'],
+                (string) ($appCfg->ollamaBaseUrl ?? $appCfg->ollamaUrl ?? 'http://127.0.0.1:11434')
+            )
         ));
         $this->ollamaBaseUrl = rtrim($rawOllamaBaseUrl !== '' ? $rawOllamaBaseUrl : 'http://127.0.0.1:11434', '/');
         $rawOllamaModel = trim((string) (
@@ -716,7 +720,10 @@ class AIProviderService
             'OPENAI_API_KEY'    => 'openai_api_key',
             'app.ollamaBaseUrl' => 'ollama_base_url',
             'app_ollamaBaseUrl' => 'ollama_base_url',
+            'app.ollamaUrl'     => 'ollama_base_url',
+            'app_ollamaUrl'     => 'ollama_base_url',
             'OLLAMA_BASE_URL'   => 'ollama_base_url',
+            'OLLAMA_HOST'       => 'ollama_base_url',
             'app.ollamaModel'   => 'ollama_model',
             'app_ollamaModel'   => 'ollama_model',
             'OLLAMA_MODEL'      => 'ollama_model',
