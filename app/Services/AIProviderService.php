@@ -15,6 +15,8 @@ class AIProviderService
     private bool $geminiModelPinned;
     private string $openaiKey;
     private string $openaiModel;
+    private string $ollamaUrl;
+    private string $ollamaModel;
     private string $aiBaseUrl;
     private int $timeoutSeconds;
     /** @var callable|null */
@@ -24,6 +26,9 @@ class AIProviderService
     /** @var array<string, string>|null */
     private ?array $dbSettingsCache = null;
     private ?string $lastWorkingGeminiModel = null;
+    private ?bool $ollamaAvailableCache = null;
+    private ?string $resolvedOllamaModel = null;
+    private string $ollamaActiveUrl = '';
 
     public function __construct(array $config = [], ?callable $httpTransport = null)
     {
@@ -66,6 +71,25 @@ class AIProviderService
             $config['base_url']
             ?? $this->readEnv(['app.aiBaseUrl', 'app_aiBaseUrl', 'OPENAI_BASE_URL'], (string) ($appCfg->aiBaseUrl ?? 'https://api.openai.com/v1'))
         )), '/');
+
+        $rawOllamaUrl = trim((string) (
+            $config['ollama_url']
+            ?? $this->readEnv(['app.ollamaUrl', 'app_ollamaUrl', 'OLLAMA_BASE_URL', 'OLLAMA_HOST'], (string) ($appCfg->ollamaUrl ?? ''))
+        ));
+        if ($rawOllamaUrl === '' && preg_match('#^https?://(127\.0\.0\.1|localhost):11434(/v1)?$#i', $this->aiBaseUrl)) {
+            $rawOllamaUrl = preg_replace('#/v1$#i', '', $this->aiBaseUrl) ?? $this->aiBaseUrl;
+        }
+        $ollamaUrl = rtrim($rawOllamaUrl !== '' ? $rawOllamaUrl : 'http://127.0.0.1:11434', '/');
+        if ($ollamaUrl !== '' && !preg_match('#^https?://#i', $ollamaUrl)) {
+            $ollamaUrl = 'http://' . $ollamaUrl;
+        }
+        $this->ollamaUrl = $ollamaUrl;
+
+        $this->ollamaModel = trim((string) (
+            $config['ollama_model']
+            ?? $this->readEnv(['app.ollamaModel', 'app_ollamaModel', 'OLLAMA_MODEL'], (string) ($appCfg->ollamaModel ?? ''))
+        ));
+
         $this->timeoutSeconds = max(5, (int) ($config['timeout'] ?? $this->readEnv(['app.aiTimeout', 'app_aiTimeout', 'AI_TIMEOUT'], '30')));
         $this->httpTransport  = $httpTransport;
     }
@@ -78,11 +102,19 @@ class AIProviderService
     public function getStatus(): array
     {
         $active = $this->resolveActiveProvider();
+        $model  = '';
+        if ($active === 'gemini') {
+            $model = $this->geminiModel;
+        } elseif ($active === 'openai') {
+            $model = $this->openaiModel;
+        } elseif ($active === 'ollama') {
+            $model = $this->resolveOllamaModel();
+        }
 
         return [
             'configured' => $active !== null,
             'provider'   => $active ?? 'none',
-            'model'      => $active === 'gemini' ? $this->geminiModel : ($active === 'openai' ? $this->openaiModel : ''),
+            'model'      => $model,
         ];
     }
 
@@ -101,8 +133,12 @@ class AIProviderService
             return [
                 'ok'         => false,
                 'error_code' => 'missing_key',
-                'error'      => 'AI Assistant is not configured yet. Please add a valid Gemini (`app.geminiApiKey`) or OpenAI (`app.openaiApiKey`) API key in Super Admin -> Platform Settings or in the server `.env` file, then try again.',
+                'error'      => 'AI Assistant is not configured yet. Please add a valid Gemini (`app.geminiApiKey`), OpenAI (`app.openaiApiKey`), or run local Ollama (`app.aiProvider = ollama`) in `.env`.',
             ];
+        }
+
+        if ($active === 'ollama') {
+            return $this->callOllama($systemPrompt, $messages, $options);
         }
 
         if ($active === 'gemini') {
@@ -110,10 +146,14 @@ class AIProviderService
             if (
                 empty($res['ok'])
                 && $this->provider === 'auto'
-                && $this->openaiKey !== ''
                 && in_array($res['error_code'] ?? '', ['provider_unavailable', 'rate_limited', 'network_error'], true)
             ) {
-                return $this->callOpenAI($systemPrompt, $messages, $options);
+                if ($this->openaiKey !== '') {
+                    return $this->callOpenAI($systemPrompt, $messages, $options);
+                }
+                if ($this->httpTransport === null && $this->isOllamaReachable()) {
+                    return $this->callOllama($systemPrompt, $messages, $options);
+                }
             }
 
             return $res;
@@ -161,7 +201,15 @@ class AIProviderService
         }
 
         if ($this->provider === 'openai') {
-            return $this->openaiKey !== '' ? 'openai' : null;
+            if ($this->openaiKey !== '' || $this->isLocalUrl($this->aiBaseUrl)) {
+                return 'openai';
+            }
+
+            return null;
+        }
+
+        if ($this->provider === 'ollama') {
+            return 'ollama';
         }
 
         if ($this->geminiKey !== '') {
@@ -170,8 +218,249 @@ class AIProviderService
         if ($this->openaiKey !== '') {
             return 'openai';
         }
+        if ($this->ollamaModel !== '') {
+            return 'ollama';
+        }
+        if ($this->httpTransport === null && $this->isOllamaReachable()) {
+            return 'ollama';
+        }
 
         return null;
+    }
+
+    private function isLocalUrl(string $url): bool
+    {
+        return (bool) preg_match('#^https?://(127\.0\.0\.1|localhost)(:\d+)?(/|$)#i', trim($url));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function getOllamaCandidateUrls(): array
+    {
+        $urls = [];
+        if ($this->ollamaActiveUrl !== '') {
+            $urls[] = $this->ollamaActiveUrl;
+        }
+        if ($this->ollamaUrl !== '') {
+            $urls[] = $this->ollamaUrl;
+        }
+        if ($this->ollamaUrl === 'http://127.0.0.1:11434') {
+            $urls[] = 'http://localhost:11434';
+        } elseif ($this->ollamaUrl === 'http://localhost:11434') {
+            $urls[] = 'http://127.0.0.1:11434';
+        }
+
+        return array_values(array_unique(array_filter($urls)));
+    }
+
+    private function isOllamaReachable(): bool
+    {
+        if ($this->ollamaAvailableCache !== null) {
+            return $this->ollamaAvailableCache;
+        }
+
+        if ($this->fetchOllamaModels() !== []) {
+            $this->ollamaAvailableCache = true;
+            return true;
+        }
+
+        foreach ($this->getOllamaCandidateUrls() as $base) {
+            $res = $this->httpGetJson($base . '/api/version', 1);
+            if (!empty($res['ok'])) {
+                $this->ollamaActiveUrl      = $base;
+                $this->ollamaAvailableCache = true;
+                return true;
+            }
+        }
+
+        $this->ollamaAvailableCache = false;
+        return false;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function fetchOllamaModels(): array
+    {
+        foreach ($this->getOllamaCandidateUrls() as $base) {
+            $res = $this->httpGetJson($base . '/api/tags', 2);
+            if (!empty($res['ok']) && is_array($res['json']['models'] ?? null)) {
+                $this->ollamaActiveUrl = $base;
+                $names                 = [];
+                foreach ($res['json']['models'] as $entry) {
+                    $name = trim((string) ($entry['name'] ?? $entry['model'] ?? ''));
+                    if ($name !== '') {
+                        $names[] = $name;
+                    }
+                }
+                if ($names !== []) {
+                    return $names;
+                }
+            }
+        }
+
+        return [];
+    }
+
+    private function resolveOllamaModel(): string
+    {
+        if ($this->ollamaModel !== '') {
+            return $this->ollamaModel;
+        }
+
+        if ($this->resolvedOllamaModel !== null && $this->resolvedOllamaModel !== '') {
+            return $this->resolvedOllamaModel;
+        }
+
+        $installed = $this->fetchOllamaModels();
+        foreach ($installed as $name) {
+            if (!preg_match('/embed|nomic|minilm/i', $name)) {
+                $this->resolvedOllamaModel = $name;
+                return $name;
+            }
+        }
+        if ($installed !== []) {
+            $this->resolvedOllamaModel = $installed[0];
+            return $installed[0];
+        }
+
+        return '';
+    }
+
+    private function callOllama(string $systemPrompt, array $messages, array $options = []): array
+    {
+        $model = $this->resolveOllamaModel();
+        if ($model === '') {
+            return [
+                'ok'         => false,
+                'error_code' => 'provider_unavailable',
+                'error'      => 'Ollama is enabled, but no local model was found. Run `ollama pull llama3.2` on your machine or set `app.ollamaModel` in `.env`.',
+            ];
+        }
+
+        $ollamaMessages = [
+            ['role' => 'system', 'content' => $systemPrompt],
+        ];
+        foreach ($messages as $m) {
+            $role    = ($m['role'] ?? '') === 'assistant' ? 'assistant' : 'user';
+            $content = trim((string) ($m['content'] ?? ''));
+            if ($content === '') {
+                continue;
+            }
+            $ollamaMessages[] = ['role' => $role, 'content' => $content];
+        }
+
+        $buildPayload = static function (string $targetModel) use ($ollamaMessages, $options): array {
+            $payload = [
+                'model'    => $targetModel,
+                'messages' => $ollamaMessages,
+                'stream'   => false,
+                'options'  => [
+                    'temperature' => (float) ($options['temperature'] ?? 0.25),
+                    'num_predict' => (int) ($options['max_tokens'] ?? 1000),
+                ],
+            ];
+            if (!empty($options['json'])) {
+                $payload['format'] = 'json';
+            }
+            return $payload;
+        };
+
+        $lastRes = [
+            'ok'         => false,
+            'error_code' => 'network_error',
+            'error'      => 'Unable to reach local Ollama at ' . $this->ollamaUrl . '. Please make sure `ollama serve` is running.',
+        ];
+
+        foreach ($this->getOllamaCandidateUrls() as $base) {
+            $res     = $this->httpPostJson($base . '/api/chat', $buildPayload($model), []);
+            $lastRes = $res;
+
+            if (empty($res['ok']) && ($res['error_code'] ?? '') === 'provider_unavailable' && $this->httpTransport === null) {
+                // Retry once with another locally installed model if configured model isn't pulled
+                $installed = $this->fetchOllamaModels();
+                foreach ($installed as $fallbackModel) {
+                    if ($fallbackModel !== $model && !preg_match('/embed|nomic|minilm/i', $fallbackModel)) {
+                        $retry = $this->httpPostJson($base . '/api/chat', $buildPayload($fallbackModel), []);
+                        if (!empty($retry['ok'])) {
+                            $model                     = $fallbackModel;
+                            $this->resolvedOllamaModel = $fallbackModel;
+                            $res                       = $retry;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (!empty($res['ok'])) {
+                $this->ollamaActiveUrl = $base;
+                $body                  = $res['json'] ?? [];
+                $text                  = trim((string) ($body['message']['content'] ?? $body['response'] ?? ''));
+                $text                  = trim((string) (preg_replace('/<think>[\s\S]*?<\/think>/i', '', $text) ?? $text));
+                if ($text === '') {
+                    return [
+                        'ok'         => false,
+                        'error_code' => 'invalid_response',
+                        'error'      => 'Ollama returned an empty completion. Please try again.',
+                    ];
+                }
+
+                return [
+                    'ok'       => true,
+                    'content'  => $text,
+                    'provider' => 'ollama',
+                    'model'    => $model,
+                ];
+            }
+
+            if (($res['error_code'] ?? '') !== 'network_error') {
+                return $res;
+            }
+        }
+
+        return $lastRes;
+    }
+
+    private function httpGetJson(string $url, int $timeout = 2): array
+    {
+        if ($this->httpTransport !== null) {
+            $transportResult = ($this->httpTransport)($url, '', ['Accept: application/json'], $timeout);
+            $status          = (int) ($transportResult['status'] ?? 0);
+            $rawBody         = (string) ($transportResult['body'] ?? '');
+            $err             = (string) ($transportResult['error'] ?? '');
+            if ($err !== '' || $status < 200 || $status >= 300) {
+                return ['ok' => false, 'status' => $status, 'json' => []];
+            }
+            $decoded = json_decode($rawBody, true);
+            return ['ok' => is_array($decoded), 'status' => $status, 'json' => is_array($decoded) ? $decoded : []];
+        }
+
+        if (!function_exists('curl_init')) {
+            return ['ok' => false, 'status' => 0, 'json' => []];
+        }
+
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_HTTPGET           => true,
+            CURLOPT_HTTPHEADER        => ['Accept: application/json'],
+            CURLOPT_RETURNTRANSFER    => true,
+            CURLOPT_CONNECTTIMEOUT_MS => 450,
+            CURLOPT_TIMEOUT           => max(1, $timeout),
+            CURLOPT_SSL_VERIFYPEER    => !$this->isLocalUrl($url),
+        ]);
+
+        $raw     = curl_exec($ch);
+        $status  = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $curlErr = curl_error($ch);
+        curl_close($ch);
+
+        if ($raw === false || $curlErr !== '' || $status < 200 || $status >= 300) {
+            return ['ok' => false, 'status' => $status, 'json' => []];
+        }
+
+        $decoded = json_decode((string) $raw, true);
+        return ['ok' => is_array($decoded), 'status' => $status, 'json' => is_array($decoded) ? $decoded : []];
     }
 
     private function callGemini(string $systemPrompt, array $messages, array $options): array
@@ -313,9 +602,7 @@ class AIProviderService
         }
 
         $url     = $this->aiBaseUrl . '/chat/completions';
-        $headers = [
-            'Authorization: Bearer ' . $this->openaiKey,
-        ];
+        $headers = $this->openaiKey !== '' ? ['Authorization: Bearer ' . $this->openaiKey] : [];
 
         $res = $this->httpPostJson($url, $payload, $headers);
         if (! $res['ok']) {
@@ -395,15 +682,16 @@ class AIProviderService
             ];
         }
 
-        $ch = curl_init($url);
+        $isLocalHttp = $this->isLocalUrl($url);
+        $ch          = curl_init($url);
         curl_setopt_array($ch, [
             CURLOPT_POST           => true,
             CURLOPT_POSTFIELDS     => $encoded,
             CURLOPT_HTTPHEADER     => $headers,
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => min(8, $this->timeoutSeconds),
-            CURLOPT_CONNECTTIMEOUT => 4,
-            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_TIMEOUT        => $isLocalHttp ? max(35, $this->timeoutSeconds) : min(8, $this->timeoutSeconds),
+            CURLOPT_CONNECTTIMEOUT => $isLocalHttp ? 5 : 4,
+            CURLOPT_SSL_VERIFYPEER => !$isLocalHttp,
         ]);
 
         $rawBody = curl_exec($ch);
@@ -534,6 +822,19 @@ class AIProviderService
             'app.openaiApiKey' => 'openai_api_key',
             'app_openaiApiKey' => 'openai_api_key',
             'OPENAI_API_KEY'   => 'openai_api_key',
+            'app.openaiModel'  => 'openai_model',
+            'app_openaiModel'  => 'openai_model',
+            'OPENAI_MODEL'     => 'openai_model',
+            'app.aiBaseUrl'    => 'ai_base_url',
+            'app_aiBaseUrl'    => 'ai_base_url',
+            'OPENAI_BASE_URL'  => 'ai_base_url',
+            'app.ollamaUrl'    => 'ollama_url',
+            'app_ollamaUrl'    => 'ollama_url',
+            'OLLAMA_BASE_URL'  => 'ollama_url',
+            'OLLAMA_HOST'      => 'ollama_url',
+            'app.ollamaModel'  => 'ollama_model',
+            'app_ollamaModel'  => 'ollama_model',
+            'OLLAMA_MODEL'     => 'ollama_model',
         ];
         foreach ($keys as $key) {
             $dbKey = $keyToCol[$key] ?? null;
