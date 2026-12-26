@@ -16,6 +16,7 @@ $routes->post('chatbot/ask', 'ChatbotController::ask');
 $routes->get('chatbot/history', 'ChatbotController::history');
 $routes->get('chatbot/thread/(:segment)', 'ChatbotController::loadThread/$1');
 $routes->post('chatbot/new', 'ChatbotController::newThread');
+$routes->post('chatbot/tts', 'ChatbotController::tts');
 $routes->get('chatbot/report/pdf/(:num)', 'ChatbotController::exportReportPdf/$1');
 
 // Guest Auth Routes (3 Separate Portals)

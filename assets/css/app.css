@@ -540,3 +540,91 @@ body.sidebar-collapsed .ds-main {
     0%, 80%, 100% { transform: scale(0.7); opacity: 0.4; }
     40% { transform: scale(1); opacity: 1; }
 }
+
+.ds-chat-lang-bar {
+    background: #f1f5f9;
+    font-size: 0.72rem;
+    color: var(--ds-muted);
+}
+
+.ds-chat-lang-select,
+.ds-chat-voice-select {
+    font-size: 0.7rem;
+    max-width: 132px;
+    border-radius: 6px;
+}
+
+.ds-chat-voice-status {
+    font-size: 0.68rem;
+    color: var(--ds-muted);
+}
+
+.ds-chat-mic-btn.is-listening {
+    background: #dc2626 !important;
+    border-color: #dc2626 !important;
+    color: #fff !important;
+    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.7);
+    animation: dsMicPulse 1.3s ease-out infinite;
+}
+
+@keyframes dsMicPulse {
+    0% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.7); }
+    75% { box-shadow: 0 0 0 8px rgba(220, 38, 38, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0); }
+}
+
+.ds-chat-audio-bar {
+    margin-top: 0.45rem;
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.ds-chat-speak-btn {
+    display: inline-flex;
+    align-items: center;
+    background: rgba(37, 99, 235, 0.08);
+    border: 1px solid rgba(37, 99, 235, 0.28);
+    color: #1d4ed8;
+    border-radius: 999px;
+    padding: 0.16rem 0.58rem;
+    font-size: 0.7rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.18s ease;
+}
+
+.ds-chat-speak-btn:hover,
+.ds-chat-speak-btn.is-speaking {
+    background: #2563eb;
+    border-color: #2563eb;
+    color: #fff;
+}
+
+.ds-chat-design-grid {
+    margin-top: 0.55rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+}
+
+.ds-chat-design-title {
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    margin-bottom: 0.38rem;
+}
+
+.ds-chat-image-card {
+    padding: 0.5rem;
+    border-radius: 10px;
+    background: #f8fafc;
+    border: 1px solid var(--ds-border);
+}
+
+.ds-chat-gen-img {
+    width: 100%;
+    height: auto;
+    border-radius: 6px;
+    display: block;
+}

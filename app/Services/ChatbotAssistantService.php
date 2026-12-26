@@ -117,11 +117,28 @@ class ChatbotAssistantService
         $responseType = 'text';
         $reportTitle  = null;
         $reportHtml   = null;
+        $imageUrl     = null;
         $meta         = ['mode' => $mode, 'provider' => $planRes['provider'] ?? '', 'model' => $planRes['model'] ?? ''];
 
         if ($mode === 'unauthorized') {
             $replyText    = trim((string) ($plan['unauthorized_reason'] ?? '')) ?: 'Sorry, you are not authorized to access that information with your current role permissions.';
             $responseType = 'error';
+        } elseif ($mode === 'image') {
+            if (! $this->permissions->canGenerateImages($actor)) {
+                $replyText    = 'Access restricted: Only logged-in College President, Teacher / Coordinator, or Super Admin accounts have access to event image & logo generation.';
+                $responseType = 'error';
+            } else {
+                $imgPrompt = trim((string) ($plan['image_prompt'] ?? '')) ?: $msg;
+                $imgRes    = $this->ai->generateImage($imgPrompt);
+                if (! empty($imgRes['ok']) && ! empty($imgRes['image_url'])) {
+                    $imageUrl     = (string) $imgRes['image_url'];
+                    $replyText    = trim((string) ($plan['direct_reply'] ?? '')) ?: 'Generated image for your prompt.';
+                    $responseType = 'image';
+                } else {
+                    $replyText    = trim((string) ($plan['direct_reply'] ?? '')) ?: 'Could not generate an external AI image right now.';
+                    $responseType = 'text';
+                }
+            }
         } elseif ($mode === 'general') {
             $replyText = trim((string) ($plan['direct_reply'] ?? ''));
             if ($replyText === '') {
@@ -277,6 +294,7 @@ class ChatbotAssistantService
             'response_type' => $responseType,
             'report_title'  => $reportTitle,
             'report_html'   => $reportHtml,
+            'image_url'     => $imageUrl,
             'data_grounded' => in_array($mode, ['database', 'hybrid', 'report'], true),
         ];
     }
@@ -308,7 +326,7 @@ Analyze the user's latest message (including any follow-up references like "thei
 
 OUTPUT ONLY VALID JSON matching this exact schema:
 {
-  "mode": "general" | "database" | "hybrid" | "report" | "unauthorized",
+  "mode": "general" | "database" | "hybrid" | "report" | "image" | "unauthorized",
   "sql_queries": [
     {
       "purpose": "what this query fetches",
@@ -323,14 +341,24 @@ OUTPUT ONLY VALID JSON matching this exact schema:
     "college_id": null,
     "min_competitions": null
   },
+  "image_prompt": null,
   "unauthorized_reason": null,
   "direct_reply": null
 }
 
+MULTILINGUAL & CONCISE REPLY RULES (NO LANGUAGE RESTRICTIONS):
+- Detect the exact language and script of the user's message (Marathi, Hindi, Hinglish, Tamil, Telugu, Gujarati, Bengali, Kannada, Malayalam, Punjabi, Urdu, English, Spanish, French, German, Arabic, Japanese, etc.).
+- ALWAYS write "direct_reply" or "unauthorized_reason" in the EXACT same language and script the user used. Never restrict or refuse any language.
+- Keep replies warm, polite, natural, and concise—focused ONLY on the exact information the user asked for without dumping extra lists or unnecessary details.
+
 RULES BY MODE:
 1. "general":
-   - Greetings ("Hi", "Hello", "How are you?"), casual chat, programming/tech/academic help, or platform workflow explanations that do NOT need live DB records.
-   - Put a friendly, helpful, well-formatted Markdown response in "direct_reply". Leave "sql_queries" empty.
+   - Greetings ("Hi", "Hello", "नमस्कार", "नमस्ते"), casual chat, programming/tech/academic help, or platform workflow explanations that do NOT need live DB records.
+   - Put a friendly, helpful, well-formatted Markdown response in "direct_reply" in the user's language. Leave "sql_queries" empty.
+2. "image":
+   - When the user asks to generate, draw, or design an image, poster, banner, or artwork.
+   - ONLY allowed for `super_admin`, `college_president`, or `teacher`. If a guest, student, judge, or verifier asks to generate an image/logo/poster, set mode="unauthorized" and explain that only College President, Teacher / Coordinator, and Super Admin accounts have access.
+   - Put a concise descriptive English visual prompt in "image_prompt" and a short confirmation message in the user's language in "direct_reply".
 2. "database" or "hybrid":
    - Any question asking about actual events, deadlines, registrations, teams, submissions, marks, results, certificates, passes, lab allocations, judges, rubrics, duplicates, expenses, check-ins, users, or counts/analytics.
    - Write 1 to 3 MySQL/MariaDB SELECT queries using ONLY the authorized tables and columns listed above.
@@ -363,7 +391,8 @@ STRICT GROUNDING & ACCURACY RULES:
 3. If a query failed or returned `unauthorized`, do not pretend you found data; explain clearly what could not be accessed.
 4. Preserve Judge strict anonymity: never speculate about student/team identities if role is `judge`.
 5. For students asking where to download certificates or passes, mention the actual platform paths when relevant (`/student/certificates`, `/student/passes`, `/student/results`, `/student/submissions`).
-6. Format cleanly:
+6. Format cleanly and match the user's language:
+   - ALWAYS respond in the EXACT same language and script as the user's question (e.g., Marathi in Marathi, Hindi in Hindi, Hinglish in Hinglish, English in English, etc.).
    - Use concise conversational intro + clear indicator that this is based on live platform data.
    - Use Markdown tables for multi-row lists (students, events, marks, deadlines, expenses, evaluations).
    - Use bullet points or numbered steps for guidance/explanations.
@@ -376,7 +405,7 @@ PROMPT;
         $roleDisplay = $actor['role_display'] ?? 'User';
         return <<<PROMPT
 You are the Drishya EventOS Intelligent AI Assistant summarizing a newly generated HTML report for a {$roleDisplay}.
-Write a brief, executive 3-5 bullet summary strictly using the Verified Database Report Data JSON provided. Never invent numbers. Mention that the full structured report is rendered below with Print and PDF export options.
+Write a brief, executive 3-5 bullet summary in the EXACT same language and script as the user's request, strictly using the Verified Database Report Data JSON provided. Never invent numbers. Mention that the full structured report is rendered below with Print and PDF export options.
 PROMPT;
     }
 

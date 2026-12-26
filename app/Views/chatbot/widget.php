@@ -41,23 +41,27 @@ $quickPrompts = match ($chatRole) {
         ['label' => 'Verify Certificate', 'q' => 'How do I verify a certificate?'],
     ],
 };
+$serverTtsAvailable = trim((string) env('app.openaiApiKey', env('OPENAI_API_KEY', ''))) !== '';
 ?>
 <button type="button" id="dsChatbotFab" class="ds-chatbot-fab" title="Event Assistant" aria-label="Open Assistant">
     <i class="bi bi-chat-dots-fill"></i>
 </button>
 
-<div id="dsChatbotPanel" class="ds-chatbot-panel" role="dialog" aria-label="Drishya Event Assistant">
-    <div class="p-3 text-white d-flex align-items-center justify-content-between" style="background: linear-gradient(135deg, #101016 0%, #6D28D9 100%);">
+<div id="dsChatbotPanel" class="ds-chatbot-panel" role="dialog" aria-label="<?= esc($brandAssistantName ?? 'Drishya Event Assistant') ?>" data-server-tts="<?= $serverTtsAvailable ? '1' : '0' ?>">
+    <div class="ds-chatbot-header p-3 text-white d-flex align-items-center justify-content-between" style="background: linear-gradient(135deg, #101016 0%, #6D28D9 100%);">
         <div class="d-flex align-items-center gap-2 overflow-hidden">
-            <div class="rounded-circle bg-white bg-opacity-25 d-flex align-items-center justify-content-center flex-shrink-0" style="width:34px;height:34px;">
+            <div class="ds-chatbot-avatar rounded-circle bg-white bg-opacity-25 d-flex align-items-center justify-content-center flex-shrink-0" style="width:34px;height:34px;">
                 <i class="bi bi-robot"></i>
             </div>
             <div class="overflow-hidden">
-                <div class="fw-semibold small text-truncate">Drishya AI Assistant</div>
+                <div class="fw-semibold small text-truncate"><?= esc($brandAssistantName ?? 'Drishya AI Assistant') ?></div>
                 <div id="dsChatbotSubtitle" class="text-white-50 text-truncate" style="font-size:0.72rem;"><?= esc($chatRoleLabel) ?> Mode</div>
             </div>
         </div>
         <div class="d-flex align-items-center gap-2 flex-shrink-0">
+            <button type="button" id="dsChatbotAutoSpeakBtn" class="btn btn-sm btn-link text-white p-1" title="Auto-Speak Replies: Off" aria-label="Toggle Auto-Speak Replies" aria-pressed="false">
+                <i class="bi bi-volume-mute"></i>
+            </button>
             <button type="button" id="dsChatbotHistoryBtn" class="btn btn-sm btn-link text-white p-1" title="Previous Conversations" aria-label="Previous Conversations">
                 <i class="bi bi-clock-history"></i>
             </button>
@@ -95,7 +99,7 @@ $quickPrompts = match ($chatRole) {
 
     <div id="dsChatbotMessages" class="ds-chat-messages">
         <div class="ds-chat-bubble bot">
-            Hello<?= ! empty($chatUser['name']) ? ', ' . esc(explode(' ', $chatUser['name'])[0]) : '' ?>! I am your AI Event Assistant. Ask me anything — general questions, programming help, live event &amp; student/evaluation queries, or request a report.
+            Hello<?= ! empty($chatUser['name']) ? ', ' . esc(explode(' ', $chatUser['name'])[0]) : '' ?>! I'm happy to help. How can I assist you today?
         </div>
         <div id="dsChatbotQuickRow" class="d-flex flex-wrap gap-1 mb-2">
             <?php foreach ($quickPrompts as $qp): ?>
@@ -104,8 +108,40 @@ $quickPrompts = match ($chatRole) {
         </div>
     </div>
 
-    <form id="dsChatbotForm" class="p-2 border-top bg-white d-flex gap-2">
-        <input type="text" id="dsChatbotInput" class="form-control form-control-sm" placeholder="Ask anything or request a report..." autocomplete="off">
-        <button type="submit" id="dsChatbotSendBtn" class="btn btn-primary btn-sm px-3"><i class="bi bi-send-fill"></i></button>
+    <div class="ds-chat-lang-bar px-2 py-1 border-top d-flex flex-wrap align-items-center justify-content-between gap-1">
+        <div class="d-flex align-items-center gap-1 overflow-hidden">
+            <i class="bi bi-translate small"></i>
+            <select id="dsChatbotLangSelect" class="form-select form-select-sm py-0 ds-chat-lang-select" aria-label="Voice & Reply Language">
+                <option value="auto">Auto (Any Language)</option>
+                <option value="en-IN">English</option>
+                <option value="mr-IN">मराठी (Marathi)</option>
+                <option value="hi-IN">हिन्दी (Hindi)</option>
+                <option value="gu-IN">ગુજરાતી (Gujarati)</option>
+                <option value="ta-IN">தமிழ் (Tamil)</option>
+                <option value="te-IN">తెలుగు (Telugu)</option>
+                <option value="bn-IN">বাংলা (Bengali)</option>
+                <option value="kn-IN">ಕನ್ನಡ (Kannada)</option>
+                <option value="ml-IN">മലയാളം (Malayalam)</option>
+                <option value="pa-IN">ਪੰਜਾਬੀ (Punjabi)</option>
+                <option value="ur-PK">اردو (Urdu)</option>
+                <option value="es-ES">Español (Spanish)</option>
+                <option value="fr-FR">Français (French)</option>
+                <option value="de-DE">Deutsch (German)</option>
+                <option value="ar-SA">العربية (Arabic)</option>
+                <option value="ja-JP">日本語 (Japanese)</option>
+            </select>
+            <select id="dsChatbotVoiceSelect" class="form-select form-select-sm py-0 ds-chat-voice-select" aria-label="Select AI Voice" title="Choose Voice">
+                <option value="auto">Best Soft Voice</option>
+            </select>
+        </div>
+        <span id="dsChatbotVoiceStatus" class="ds-chat-voice-status text-truncate">Ready</span>
+    </div>
+
+    <form id="dsChatbotForm" class="p-2 border-top bg-white d-flex align-items-center gap-2">
+        <button type="button" id="dsChatbotMicBtn" class="btn btn-outline-secondary btn-sm ds-chat-mic-btn flex-shrink-0" title="Speak with Microphone" aria-label="Speak with Microphone" aria-pressed="false">
+            <i class="bi bi-mic-fill"></i>
+        </button>
+        <input type="text" id="dsChatbotInput" class="form-control form-control-sm" placeholder="Type or speak in any language..." autocomplete="off">
+        <button type="submit" id="dsChatbotSendBtn" class="btn btn-primary btn-sm px-3 flex-shrink-0" title="Send"><i class="bi bi-send-fill"></i></button>
     </form>
 </div>
