@@ -123,7 +123,7 @@ document.addEventListener('DOMContentLoaded', () => {
             labels: rows.map(r => r.display_name),
             datasets: [{
                 data: rows.map(r => parseInt(r.total, 10)),
-                backgroundColor: ['#8B5CF6', '#A78BFA', '#D8B4FE', '#34D399', '#FBBF24', '#64748B'],
+                backgroundColor: ['#D9222A', '#F0353D', '#F2F2ED', '#34D399', '#FBBF24', '#6B6B73'],
                 borderWidth: 0
             }]
         },

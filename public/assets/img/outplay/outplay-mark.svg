@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none" aria-hidden="true">
+  <title>OUTPLAY</title>
+  <!-- Angular outer play chevron in OUT Red (#D9222A) -->
+  <path d="M19 10L90 47.5L13 92L39 65.5L68 48L31 28.5L19 10Z" fill="#D9222A"/>
+  <!-- Sharp inner play wedge in Off White (#F2F2ED) -->
+  <path d="M29 31L46 46L17 85L29 31Z" fill="#F2F2ED"/>
+</svg>

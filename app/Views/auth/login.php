@@ -6,7 +6,7 @@
         <div class="col-md-7 col-lg-5">
             <div class="ds-card p-4 p-md-5">
                 <div class="d-flex align-items-center gap-2 mb-3">
-                    <div class="ds-brand-mark">D</div>
+                    <img src="<?= base_url('assets/img/outplay/outplay-mark.svg') ?>" alt="OUTPLAY" width="38" height="38" class="flex-shrink-0">
                     <div>
                         <h2 class="h5 fw-bold mb-0">Participant Sign In</h2>
                         <div class="text-muted small">Access your hackathon teams, submissions, passes &amp; certificates</div>

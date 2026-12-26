@@ -70,6 +70,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const chatForm = document.getElementById('dsChatbotForm');
     const chatInput = document.getElementById('dsChatbotInput');
     const chatSendBtn = document.getElementById('dsChatbotSendBtn');
+    const chatMicBtn = document.getElementById('dsChatbotMicBtn');
+    const chatAutoSpeakBtn = document.getElementById('dsChatbotAutoSpeakBtn');
+    const chatLangSelect = document.getElementById('dsChatbotLangSelect');
+    const chatVoiceSelect = document.getElementById('dsChatbotVoiceSelect');
+    const chatVoiceStatus = document.getElementById('dsChatbotVoiceStatus');
     const chatMessages = document.getElementById('dsChatbotMessages');
     const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
     const baseUrl = document.querySelector('meta[name="base-url"]')?.getAttribute('content') || '/';
@@ -77,7 +82,281 @@ document.addEventListener('DOMContentLoaded', () => {
     let activeThreadUid = null;
     let historyLoaded = false;
     let isSending = false;
+    let autoSpeakEnabled = false;
+    let activeSpeakBtn = null;
+    let activeAudioEl = null;
+    let speechVoices = [];
     const initialMessagesMarkup = chatMessages ? chatMessages.innerHTML : '';
+
+    // =========================================================================
+    // MULTILINGUAL TEXT-TO-SPEECH (PLAY / LISTEN) & SPEECH-TO-TEXT (MIC)
+    // =========================================================================
+    const isNeuralVoice = (v) => /natural|neural|online|google/i.test(v?.name || '');
+
+    const scoreVoice = (v, locale) => {
+        const name = (v.name || '').toLowerCase();
+        const vl = (v.lang || '').toLowerCase();
+        const langPrefix = locale.split('-')[0].toLowerCase();
+        let s = 0;
+
+        // Tier 1: True human-like Neural / Online Natural / Google WaveNet voices
+        if (/natural|neural|online/.test(name)) s += 160;
+        if (/google/.test(name)) s += 130;
+        if (/uk english female/.test(name)) s += 45;
+        if (/neerja|aarohi|swara|ananya|aria|jenny|sonia|natasha|libby|emma|samantha|ava|allison|claire|serena|nova/.test(name)) s += 55;
+        if (/female|woman/.test(name)) s += 20;
+
+        // Language match
+        if (vl === locale.toLowerCase()) s += 24;
+        else if (vl.startsWith(langPrefix + '-') || vl === langPrefix) s += 18;
+
+        // Penalize harsh legacy Windows SAPI5 desktop voices
+        if (/desktop|espeak/.test(name)) s -= 45;
+        if (/\b(david|mark|ravi|hemant|george|richard|hazel|susan|heera|kalpana|zira)\b/.test(name) && !isNeuralVoice(v)) s -= 40;
+        return s;
+    };
+
+    const populateVoiceDropdown = () => {
+        if (!chatVoiceSelect) return;
+        const prev = chatVoiceSelect.value || 'auto';
+        const sorted = speechVoices.slice().sort((a, b) => scoreVoice(b, 'en-IN') - scoreVoice(a, 'en-IN'));
+        chatVoiceSelect.innerHTML = '<option value="auto">Best Soft Voice</option>';
+        sorted.forEach((v) => {
+            const opt = document.createElement('option');
+            opt.value = v.name;
+            const cleanName = v.name.replace(/Microsoft\s+|\s+Online\s*\(Natural\)/gi, '').trim();
+            const tag = isNeuralVoice(v) ? ' [Natural]' : '';
+            opt.textContent = `${cleanName} (${v.lang})${tag}`;
+            chatVoiceSelect.appendChild(opt);
+        });
+        if (Array.from(chatVoiceSelect.options).some((o) => o.value === prev)) {
+            chatVoiceSelect.value = prev;
+        }
+        const hasNeural = sorted.some(isNeuralVoice);
+        if (chatVoiceStatus && sorted.length && !hasNeural) {
+            chatVoiceStatus.textContent = 'Tip: Open in Edge for Natural AI Voice';
+        }
+    };
+
+    const loadSpeechVoices = () => {
+        if (!('speechSynthesis' in window)) return [];
+        speechVoices = window.speechSynthesis.getVoices() || [];
+        populateVoiceDropdown();
+        return speechVoices;
+    };
+
+    const ensureVoicesLoaded = () => new Promise((resolve) => {
+        if (!('speechSynthesis' in window)) { resolve([]); return; }
+        const existing = loadSpeechVoices();
+        if (existing.length) { resolve(existing); return; }
+        let settled = false;
+        const done = () => {
+            if (settled) return;
+            settled = true;
+            resolve(loadSpeechVoices());
+        };
+        window.speechSynthesis.addEventListener?.('voiceschanged', done, { once: true });
+        setTimeout(done, 450);
+    });
+
+    if ('speechSynthesis' in window) {
+        loadSpeechVoices();
+        window.speechSynthesis.onvoiceschanged = loadSpeechVoices;
+    }
+
+    const cleanTextForSpeech = (rawText) => String(rawText || '')
+        .replace(/```[\s\S]*?```/g, ' ')
+        .replace(/`([^`]+)`/g, '$1')
+        .replace(/\|/g, ', ')
+        .replace(/[-*_#>{}[\]]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    const detectSpeechLocale = (text) => {
+        const chosen = chatLangSelect?.value || 'auto';
+        if (chosen !== 'auto') return chosen;
+        const s = String(text || '');
+        if (/[\u0900-\u097F]/.test(s)) {
+            if (/(आहे|आहेत|कसे|कशी|काय|सांगा|तुम्ही|मी|माझ्या|स्पर्धा|नोंदणी|खर्च|अहवाल|मराठी|तयार|करा|होय|नाही|माहिती|मला)/.test(s)) {
+                return 'mr-IN';
+            }
+            return 'hi-IN';
+        }
+        if (/[\u0A80-\u0AFF]/.test(s)) return 'gu-IN';
+        if (/[\u0B80-\u0BFF]/.test(s)) return 'ta-IN';
+        if (/[\u0C00-\u0C7F]/.test(s)) return 'te-IN';
+        if (/[\u0980-\u09FF]/.test(s)) return 'bn-IN';
+        if (/[\u0C80-\u0CFF]/.test(s)) return 'kn-IN';
+        if (/[\u0D00-\u0D7F]/.test(s)) return 'ml-IN';
+        if (/[\u0A00-\u0A7F]/.test(s)) return 'pa-IN';
+        if (/[\u0600-\u06FF]/.test(s)) return 'ar-SA';
+        if (/[\u3040-\u30FF\u4E00-\u9FAF]/.test(s)) return 'ja-JP';
+        if (/\b(kasa|aahe|nondani|spardha|kharch|ahwal|marathi|sanga)\b/i.test(s)) return 'mr-IN';
+        if (/\b(kaise|kya|batao|banao|karo|chahiye|mujhe|namaste|hinglish)\b/i.test(s)) return 'hi-IN';
+        return 'en-IN';
+    };
+
+    const stopSpeaking = () => {
+        if (activeAudioEl) {
+            activeAudioEl.pause();
+            activeAudioEl.src = '';
+            activeAudioEl = null;
+        }
+        if ('speechSynthesis' in window && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
+            window.speechSynthesis.cancel();
+        }
+        window.__opActiveUtterance = null;
+        if (activeSpeakBtn) {
+            activeSpeakBtn.classList.remove('is-speaking');
+            activeSpeakBtn.innerHTML = '<i class="bi bi-volume-up-fill me-1"></i>Listen';
+            activeSpeakBtn.setAttribute('aria-pressed', 'false');
+            activeSpeakBtn = null;
+        }
+    };
+
+    const pickSweetestVoice = (locale) => {
+        const pickedName = chatVoiceSelect?.value || 'auto';
+        if (pickedName !== 'auto') {
+            const manual = speechVoices.find((v) => v.name === pickedName);
+            if (manual) return manual;
+        }
+        const langPrefix = locale.split('-')[0].toLowerCase();
+        const matching = speechVoices.filter((v) => {
+            const vl = (v.lang || '').toLowerCase();
+            return vl === locale.toLowerCase() || vl.startsWith(langPrefix + '-') || vl === langPrefix;
+        });
+        const pool = matching.length ? matching : speechVoices;
+        if (!pool.length) return null;
+        return pool.slice().sort((a, b) => scoreVoice(b, locale) - scoreVoice(a, locale))[0] || null;
+    };
+
+    const speakWithBrowserVoice = (spoken, triggerBtn) => {
+        if (!('speechSynthesis' in window)) {
+            if (activeSpeakBtn === triggerBtn) stopSpeaking();
+            if (chatVoiceStatus) chatVoiceStatus.textContent = 'Audio playback unavailable';
+            return;
+        }
+
+        if (!speechVoices.length) {
+            loadSpeechVoices();
+        }
+
+        const locale = detectSpeechLocale(spoken);
+        const bestVoice = pickSweetestVoice(locale);
+        const natural = isNeuralVoice(bestVoice);
+
+        if (chatVoiceStatus) {
+            const vLabel = bestVoice ? bestVoice.name.replace(/Microsoft\s+|\s+Online\s*\(Natural\)/gi, '').trim() : locale;
+            chatVoiceStatus.textContent = `Speaking · ${vLabel}`;
+        }
+
+        const utter = new SpeechSynthesisUtterance(spoken);
+        utter.lang = bestVoice?.lang || locale;
+        if (bestVoice) utter.voice = bestVoice;
+        utter.rate = natural ? 0.95 : 0.89;
+        utter.pitch = natural ? 1.0 : 0.88;
+        utter.volume = natural ? 0.95 : 0.84;
+
+        // Keep strong reference on window so Chromium GC never drops the utterance mid-playback
+        window.__opActiveUtterance = utter;
+
+        utter.onend = () => {
+            if (window.__opActiveUtterance === utter) {
+                window.__opActiveUtterance = null;
+            }
+            if (activeSpeakBtn === triggerBtn) stopSpeaking();
+            if (chatVoiceStatus) chatVoiceStatus.textContent = 'Ready';
+        };
+        utter.onerror = () => {
+            if (window.__opActiveUtterance === utter) {
+                window.__opActiveUtterance = null;
+            }
+            if (activeSpeakBtn === triggerBtn) stopSpeaking();
+            if (chatVoiceStatus) chatVoiceStatus.textContent = 'Ready';
+        };
+
+        try {
+            if (window.speechSynthesis.paused) {
+                window.speechSynthesis.resume();
+            }
+            window.speechSynthesis.speak(utter);
+        } catch (_) {
+            if (activeSpeakBtn === triggerBtn) stopSpeaking();
+            if (chatVoiceStatus) chatVoiceStatus.textContent = 'Audio error — try again';
+        }
+    };
+
+    const speakReply = (rawText, triggerBtn = null) => {
+        if (triggerBtn && activeSpeakBtn === triggerBtn) {
+            stopSpeaking();
+            return;
+        }
+        const wasBusy = 'speechSynthesis' in window && (window.speechSynthesis.speaking || window.speechSynthesis.pending);
+        stopSpeaking();
+
+        const spoken = cleanTextForSpeech(rawText);
+        if (!spoken) return;
+
+        if (triggerBtn) {
+            activeSpeakBtn = triggerBtn;
+            triggerBtn.classList.add('is-speaking');
+            triggerBtn.innerHTML = '<i class="bi bi-stop-fill me-1"></i>Stop';
+            triggerBtn.setAttribute('aria-pressed', 'true');
+        }
+
+        const serverTtsEnabled = chatPanel?.getAttribute('data-server-tts') === '1';
+        if (serverTtsEnabled) {
+            const body = new URLSearchParams({ text: spoken });
+            fetch(`${baseUrl}chatbot/tts`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/x-www-form-urlencoded',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-CSRF-TOKEN': csrfToken,
+                },
+                body: body.toString(),
+            })
+                .then((res) => res.json())
+                .then((ttsData) => {
+                    if (triggerBtn && activeSpeakBtn !== triggerBtn) return;
+                    if (ttsData.ok && !ttsData.use_browser && ttsData.audio_base64) {
+                        const audio = new Audio(`data:${ttsData.mime || 'audio/mpeg'};base64,${ttsData.audio_base64}`);
+                        activeAudioEl = audio;
+                        if (chatVoiceStatus) chatVoiceStatus.textContent = 'Speaking · Neural AI Voice';
+                        audio.onended = () => {
+                            if (activeSpeakBtn === triggerBtn) stopSpeaking();
+                            if (chatVoiceStatus) chatVoiceStatus.textContent = 'Ready';
+                        };
+                        audio.onerror = () => speakWithBrowserVoice(spoken, triggerBtn);
+                        audio.play().catch(() => speakWithBrowserVoice(spoken, triggerBtn));
+                    } else {
+                        speakWithBrowserVoice(spoken, triggerBtn);
+                    }
+                })
+                .catch(() => speakWithBrowserVoice(spoken, triggerBtn));
+            return;
+        }
+
+        // Synchronous speak inside click gesture when idle; brief 60ms delay only if canceling an active utterance
+        if (wasBusy) {
+            setTimeout(() => {
+                if (triggerBtn && activeSpeakBtn !== triggerBtn) return;
+                speakWithBrowserVoice(spoken, triggerBtn);
+            }, 60);
+        } else {
+            speakWithBrowserVoice(spoken, triggerBtn);
+        }
+    };
+
+    chatAutoSpeakBtn?.addEventListener('click', () => {
+        autoSpeakEnabled = !autoSpeakEnabled;
+        chatAutoSpeakBtn.setAttribute('aria-pressed', autoSpeakEnabled ? 'true' : 'false');
+        chatAutoSpeakBtn.title = autoSpeakEnabled ? 'Auto-Speak Replies: On' : 'Auto-Speak Replies: Off';
+        chatAutoSpeakBtn.innerHTML = autoSpeakEnabled
+            ? '<i class="bi bi-volume-up-fill"></i>'
+            : '<i class="bi bi-volume-mute"></i>';
+        if (!autoSpeakEnabled) stopSpeaking();
+    });
 
     const escapeHtml = (str) => String(str)
         .replace(/&/g, '&amp;')
@@ -210,6 +489,95 @@ document.addEventListener('DOMContentLoaded', () => {
                 div.appendChild(badge);
             }
 
+            const designItems = Array.isArray(opts.images) && opts.images.length
+                ? opts.images
+                : (opts.imageUrl ? [{ title: 'Generated Visual', subtitle: '', url: opts.imageUrl, format: 'png' }] : []);
+
+            if (designItems.length) {
+                const gridWrap = document.createElement('div');
+                gridWrap.className = 'ds-chat-design-grid';
+
+                const downloadDesignAsPng = (imgSrc, fileBase) => {
+                    if (!imgSrc.startsWith('data:image/svg+xml')) {
+                        const a = document.createElement('a');
+                        a.href = imgSrc;
+                        a.download = `${fileBase}.png`;
+                        a.click();
+                        return;
+                    }
+                    const tmpImg = new Image();
+                    tmpImg.onload = () => {
+                        const cw = tmpImg.naturalWidth || 1024;
+                        const ch = tmpImg.naturalHeight || 1024;
+                        const canvas = document.createElement('canvas');
+                        canvas.width = cw;
+                        canvas.height = ch;
+                        const ctx = canvas.getContext('2d');
+                        ctx.drawImage(tmpImg, 0, 0, cw, ch);
+                        const a = document.createElement('a');
+                        a.href = canvas.toDataURL('image/png');
+                        a.download = `${fileBase}.png`;
+                        a.click();
+                    };
+                    tmpImg.src = imgSrc;
+                };
+
+                designItems.forEach((item, idx) => {
+                    const imgCard = document.createElement('div');
+                    imgCard.className = 'ds-chat-image-card';
+
+                    if (item.title) {
+                        const head = document.createElement('div');
+                        head.className = 'ds-chat-design-title';
+                        head.textContent = item.title;
+                        imgCard.appendChild(head);
+                    }
+
+                    const imgEl = document.createElement('img');
+                    imgEl.src = item.url;
+                    imgEl.alt = item.title || 'Generated AI Visual';
+                    imgEl.className = 'ds-chat-gen-img';
+                    imgCard.appendChild(imgEl);
+
+                    const imgActions = document.createElement('div');
+                    imgActions.className = 'd-flex flex-wrap justify-content-between align-items-center mt-2 gap-1';
+
+                    const safeSlug = String(item.title || `event-design-${idx + 1}`).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+                    const pngBtn = document.createElement('button');
+                    pngBtn.type = 'button';
+                    pngBtn.className = 'btn btn-xs btn-primary py-1 px-2';
+                    pngBtn.style.fontSize = '0.72rem';
+                    pngBtn.innerHTML = '<i class="bi bi-download me-1"></i>PNG';
+                    pngBtn.addEventListener('click', () => downloadDesignAsPng(item.url, safeSlug));
+                    imgActions.appendChild(pngBtn);
+
+                    if (String(item.url || '').startsWith('data:image/svg+xml')) {
+                        const svgLink = document.createElement('a');
+                        svgLink.href = item.url;
+                        svgLink.download = `${safeSlug}.svg`;
+                        svgLink.className = 'btn btn-xs btn-outline-primary py-1 px-2';
+                        svgLink.style.fontSize = '0.72rem';
+                        svgLink.innerHTML = '<i class="bi bi-filetype-svg me-1"></i>SVG';
+                        imgActions.appendChild(svgLink);
+                    }
+
+                    imgCard.appendChild(imgActions);
+                    gridWrap.appendChild(imgCard);
+                });
+
+                if (opts.promptText) {
+                    const regenBtn = document.createElement('button');
+                    regenBtn.type = 'button';
+                    regenBtn.className = 'btn btn-xs btn-outline-primary w-100 mt-1 py-1';
+                    regenBtn.style.fontSize = '0.74rem';
+                    regenBtn.innerHTML = '<i class="bi bi-stars me-1"></i>Generate More Variations';
+                    regenBtn.addEventListener('click', () => sendChatQuery(`Generate new design variations for: ${opts.promptText}`));
+                    gridWrap.appendChild(regenBtn);
+                }
+
+                div.appendChild(gridWrap);
+            }
+
             if (opts.reportHtml) {
                 const card = document.createElement('div');
                 card.className = 'ds-chat-report-card';
@@ -238,6 +606,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 card.appendChild(actions);
                 div.appendChild(card);
+            }
+
+            const audioBar = document.createElement('div');
+            audioBar.className = 'ds-chat-audio-bar';
+            const speakBtn = document.createElement('button');
+            speakBtn.type = 'button';
+            speakBtn.className = 'ds-chat-speak-btn';
+            speakBtn.setAttribute('aria-pressed', 'false');
+            speakBtn.innerHTML = '<i class="bi bi-volume-up-fill me-1"></i>Listen';
+            speakBtn.addEventListener('click', () => speakReply(text, speakBtn));
+            audioBar.appendChild(speakBtn);
+            div.appendChild(audioBar);
+
+            if (opts.autoSpeak) {
+                setTimeout(() => speakReply(text, speakBtn), 80);
             }
         }
 
@@ -323,7 +706,7 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch (_) {}
     };
 
-    const sendChatQuery = async (message) => {
+    const sendChatQuery = async (message, fromVoice = false) => {
         const trimmed = message.trim();
         if (!trimmed || isSending) return;
         isSending = true;
@@ -339,6 +722,9 @@ document.addEventListener('DOMContentLoaded', () => {
             body.append('message', trimmed);
             if (activeThreadUid) {
                 body.append('thread_uid', activeThreadUid);
+            }
+            if (chatLangSelect?.value) {
+                body.append('lang', chatLangSelect.value);
             }
 
             const res = await fetch(`${baseUrl}chatbot/ask`, {
@@ -362,11 +748,18 @@ document.addEventListener('DOMContentLoaded', () => {
                     messageId: data.message_id,
                     reportTitle: data.report_title,
                     reportHtml: data.report_html,
+                    imageUrl: data.image_url,
+                    images: data.images || [],
+                    promptText: trimmed,
                     dataGrounded: Boolean(data.data_grounded),
                     isError: data.response_type === 'error',
+                    autoSpeak: autoSpeakEnabled || fromVoice,
                 });
             } else {
-                appendChatBubble(data.error || 'The AI assistant could not process that request.', 'bot', { isError: true });
+                appendChatBubble(data.error || 'The AI assistant could not process that request.', 'bot', {
+                    isError: true,
+                    autoSpeak: autoSpeakEnabled || fromVoice,
+                });
             }
         } catch (err) {
             loader?.remove();
@@ -377,6 +770,81 @@ document.addEventListener('DOMContentLoaded', () => {
             chatInput?.focus();
         }
     };
+
+    // Speech-to-Text Microphone Input (supports any selected or browser language)
+    const SpeechRecognitionApi = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let recognition = null;
+    let isListening = false;
+
+    if (chatMicBtn) {
+        if (!SpeechRecognitionApi) {
+            chatMicBtn.addEventListener('click', () => {
+                if (chatVoiceStatus) chatVoiceStatus.textContent = 'Use Chrome/Edge for voice mic input';
+            });
+        } else {
+            chatMicBtn.addEventListener('click', () => {
+                if (isListening && recognition) {
+                    recognition.stop();
+                    return;
+                }
+                stopSpeaking();
+                recognition = new SpeechRecognitionApi();
+                const chosenLang = chatLangSelect?.value || 'auto';
+                recognition.lang = chosenLang !== 'auto' ? chosenLang : (navigator.language || 'en-IN');
+                recognition.interimResults = true;
+                recognition.maxAlternatives = 1;
+
+                let finalTranscript = '';
+                recognition.onstart = () => {
+                    isListening = true;
+                    chatMicBtn.classList.add('is-listening');
+                    chatMicBtn.setAttribute('aria-pressed', 'true');
+                    if (chatVoiceStatus) chatVoiceStatus.textContent = `Listening (${recognition.lang})...`;
+                };
+                recognition.onresult = (event) => {
+                    let interim = '';
+                    for (let i = event.resultIndex; i < event.results.length; i++) {
+                        const t = event.results[i][0].transcript;
+                        if (event.results[i].isFinal) {
+                            finalTranscript += t + ' ';
+                        } else {
+                            interim += t;
+                        }
+                    }
+                    if (chatInput) {
+                        chatInput.value = (finalTranscript + interim).trim();
+                    }
+                };
+                recognition.onerror = (ev) => {
+                    isListening = false;
+                    chatMicBtn.classList.remove('is-listening');
+                    chatMicBtn.setAttribute('aria-pressed', 'false');
+                    if (chatVoiceStatus) {
+                        chatVoiceStatus.textContent = ev.error === 'not-allowed'
+                            ? 'Mic permission blocked in browser'
+                            : 'Mic error — try again';
+                    }
+                };
+                recognition.onend = () => {
+                    isListening = false;
+                    chatMicBtn.classList.remove('is-listening');
+                    chatMicBtn.setAttribute('aria-pressed', 'false');
+                    if (chatVoiceStatus) chatVoiceStatus.textContent = 'Mic & Audio Ready';
+                    const spokenText = (finalTranscript || chatInput?.value || '').trim();
+                    if (spokenText) {
+                        sendChatQuery(spokenText, true);
+                    }
+                };
+
+                try {
+                    recognition.start();
+                } catch (_) {
+                    isListening = false;
+                    chatMicBtn.classList.remove('is-listening');
+                }
+            });
+        }
+    }
 
     chatFab?.addEventListener('click', () => {
         chatPanel?.classList.toggle('open');
@@ -607,5 +1075,41 @@ document.addEventListener('DOMContentLoaded', () => {
             clearTimeout(timer);
             timer = setTimeout(runCheck, 600);
         });
+    });
+
+    // Password Visibility Toggle (eye button beside every password input)
+    document.querySelectorAll('input[type="password"]').forEach((pwInput) => {
+        if (pwInput.dataset.pwToggleInit === '1') return;
+        pwInput.dataset.pwToggleInit = '1';
+
+        const parentGroup = pwInput.closest('.input-group');
+        let group = parentGroup;
+        if (!group) {
+            group = document.createElement('div');
+            group.className = 'input-group';
+            pwInput.parentNode.insertBefore(group, pwInput);
+            group.appendChild(pwInput);
+        }
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn btn-outline-secondary ds-password-toggle';
+        btn.setAttribute('aria-label', 'Show password');
+        btn.setAttribute('aria-pressed', 'false');
+        btn.title = 'Show password';
+        btn.innerHTML = '<i class="bi bi-eye" aria-hidden="true"></i>';
+
+        btn.addEventListener('click', () => {
+            const isHidden = pwInput.type === 'password';
+            pwInput.type = isHidden ? 'text' : 'password';
+            btn.setAttribute('aria-label', isHidden ? 'Hide password' : 'Show password');
+            btn.setAttribute('aria-pressed', isHidden ? 'true' : 'false');
+            btn.title = isHidden ? 'Hide password' : 'Show password';
+            btn.innerHTML = isHidden
+                ? '<i class="bi bi-eye-slash" aria-hidden="true"></i>'
+                : '<i class="bi bi-eye" aria-hidden="true"></i>';
+        });
+
+        group.appendChild(btn);
     });
 });

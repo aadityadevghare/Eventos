@@ -37,7 +37,10 @@
                             <input type="text" name="identifier" class="form-control" value="<?= old('identifier') ?>" required autofocus>
                         </div>
                         <div class="mb-4">
-                            <label class="form-label small">Master Password</label>
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <label class="form-label small mb-0">Master Password</label>
+                                <a href="<?= base_url('forgot-password') ?>" class="small text-decoration-none">Forgot password (Gmail OTP)?</a>
+                            </div>
                             <input type="password" name="password" class="form-control" required>
                         </div>
                         <button type="submit" class="btn btn-danger w-100 py-2 fw-semibold">

@@ -1,5 +1,7 @@
 <?php
 $isEditorialHome = (($page ?? '') === 'public/home');
+$uriPath         = trim((string) service('uri')->getPath(), '/');
+$isNavActive     = static fn (string $prefix): string => str_starts_with($uriPath, trim($prefix, '/')) ? ' active' : '';
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -8,27 +10,22 @@ $isEditorialHome = (($page ?? '') === 'public/home');
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="<?= csrf_hash() ?>">
     <meta name="base-url" content="<?= base_url() ?>">
-    <title><?= esc($pageTitle ?? 'Drishya EventOS') ?></title>
+    <title><?= $isEditorialHome ? 'OUTPLAY — Competitions, Hackathons &amp; Events Platform' : esc(str_replace('Drishya EventOS', 'OUTPLAY', (string) ($pageTitle ?? 'OUTPLAY'))) ?></title>
+    <link rel="icon" type="image/svg+xml" href="<?= base_url('favicon.svg') ?>">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <?php if ($isEditorialHome): ?>
-        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Manrope:wght@500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,400;1,500&display=swap" rel="stylesheet">
-    <?php else: ?>
-        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <?php endif; ?>
+    <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;0,800;1,700;1,800&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
     <link href="<?= base_url('assets/css/app.css') ?>" rel="stylesheet">
-    <?php if ($isEditorialHome): ?>
-        <link href="<?= base_url('assets/css/home-editorial.css?v=8') ?>" rel="stylesheet">
-    <?php endif; ?>
+    <link href="<?= base_url('assets/css/home-editorial.css?v=10') ?>" rel="stylesheet">
 </head>
-<body class="<?= $isEditorialHome ? 'ds-home-editorial' : 'bg-light' ?> d-flex flex-column min-vh-100">
-<nav class="navbar navbar-expand-lg navbar-dark <?= $isEditorialHome ? 'ed-navbar' : '' ?>"<?= $isEditorialHome ? '' : ' style="background:#0b1224;"' ?>>
+<body class="ds-home-editorial<?= $isEditorialHome ? '' : ' op-inner-public' ?> d-flex flex-column min-vh-100">
+<nav id="<?= $isEditorialHome ? 'opNavbar' : 'pubNavbar' ?>" class="navbar navbar-expand-lg navbar-dark ed-navbar op-navbar<?= $isEditorialHome ? '' : ' op-navbar-solid is-scrolled' ?>">
     <div class="container py-1">
-        <a class="navbar-brand d-flex align-items-center gap-2 fw-bold" href="<?= base_url('/') ?>">
-            <span class="<?= $isEditorialHome ? 'ed-brand-mark' : 'ds-brand-mark' ?>"<?= $isEditorialHome ? '' : ' style="width:32px;height:32px;font-size:0.9rem;"' ?>>D</span>
-            Drishya EventOS
+        <a class="navbar-brand d-flex align-items-center gap-2 fw-bold" href="<?= base_url('/') ?>" aria-label="OUTPLAY Home">
+            <img src="<?= base_url('assets/img/outplay/outplay-mark.svg') ?>" alt="OUTPLAY Mark" class="op-brand-svg" width="34" height="34">
+            <span class="op-wordmark"><span class="op-word-out">OUT</span><span class="op-word-play">PLAY</span></span>
         </a>
         <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#pubNav" aria-controls="pubNav" aria-expanded="false" aria-label="Toggle navigation">
             <span class="navbar-toggler-icon"></span>
@@ -36,12 +33,16 @@ $isEditorialHome = (($page ?? '') === 'public/home');
         <div class="collapse navbar-collapse" id="pubNav">
             <ul class="navbar-nav ms-auto align-items-lg-center gap-2">
                 <li class="nav-item"><a class="nav-link<?= $isEditorialHome ? ' active' : '' ?>" href="<?= base_url('/') ?>">Home</a></li>
-                <li class="nav-item"><a class="nav-link" href="<?= base_url('verify-certificate') ?>">Verify Certificate</a></li>
-                <li class="nav-item"><a class="nav-link" href="<?= base_url('register') ?>">Participant Register</a></li>
+                <?php if ($isEditorialHome): ?>
+                    <li class="nav-item"><a class="nav-link" href="#arenas">Competitions</a></li>
+                    <li class="nav-item"><a class="nav-link" href="#featured-events">Schedule</a></li>
+                <?php endif; ?>
+                <li class="nav-item"><a class="nav-link<?= $isNavActive('verify-certificate') ?>" href="<?= base_url('verify-certificate') ?>">Verify Certificate</a></li>
+                <li class="nav-item"><a class="nav-link<?= $isNavActive('register') ?>" href="<?= base_url('register') ?>">Participant Register</a></li>
                 <?php if (session()->get('auth_logged_in')): ?>
-                    <li class="nav-item"><a class="btn <?= $isEditorialHome ? 'ed-nav-cta' : 'btn-primary btn-sm px-3' ?>" href="<?= base_url('dashboard') ?>">Participant Login</a></li>
+                    <li class="nav-item"><a class="btn ed-nav-cta" href="<?= base_url('dashboard') ?>">Go to Dashboard</a></li>
                 <?php else: ?>
-                    <li class="nav-item"><a class="btn <?= $isEditorialHome ? 'ed-nav-cta' : 'btn-primary btn-sm px-3' ?>" href="<?= base_url('login') ?>">Participant Login</a></li>
+                    <li class="nav-item"><a class="btn ed-nav-cta" href="<?= base_url('login') ?>">Participant Login</a></li>
                 <?php endif; ?>
             </ul>
         </div>

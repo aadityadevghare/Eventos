@@ -1,9 +1,9 @@
     <aside id="dsSidebar" class="ds-sidebar">
         <a href="<?= base_url('/') ?>" class="ds-brand">
-            <div class="ds-brand-mark">D</div>
+            <img src="<?= base_url('assets/img/outplay/outplay-mark.svg') ?>" alt="OUTPLAY" width="34" height="34" class="flex-shrink-0">
             <div class="overflow-hidden">
-                <div class="fw-bold lh-sm text-truncate">Drishya EventOS</div>
-                <div class="text-white-50 text-truncate" style="font-size:0.7rem;">Hackathon & Event Suite</div>
+                <div class="op-wordmark lh-1"><span class="op-word-out">OUT</span><span class="op-word-play">PLAY</span></div>
+                <div class="text-white-50 text-truncate" style="font-size:0.62rem;letter-spacing:0.14em;">COMPETE &bull; LEARN &bull; GROW</div>
             </div>
         </a>
 
@@ -168,7 +168,7 @@
                 <button type="button" id="dsSidebarToggle" class="btn btn-light btn-sm border" aria-label="Toggle Sidebar"><i class="bi bi-list fs-5"></i></button>
                 <div class="min-w-0">
                     <nav class="ds-breadcrumb" aria-label="Breadcrumb">
-                        <span>Drishya EventOS</span>
+                        <span>OUTPLAY</span>
                         <span aria-hidden="true">/</span>
                         <span><?= esc($user['role_display'] ?? 'Workspace') ?></span>
                         <span aria-hidden="true">/</span>

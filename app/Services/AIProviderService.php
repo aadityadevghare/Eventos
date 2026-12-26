@@ -609,4 +609,121 @@ class AIProviderService
 
         return $this->dotEnvCache;
     }
+
+    /**
+     * Generate an image using the configured OpenAI or Gemini Imagen provider.
+     *
+     * @return array{ok: bool, image_url?: string, provider?: string, error_code?: string, error?: string}
+     */
+    public function generateImage(string $prompt): array
+    {
+        $cleanPrompt = trim($prompt);
+        if ($cleanPrompt === '') {
+            return ['ok' => false, 'error_code' => 'empty_prompt', 'error' => 'Image prompt is empty.'];
+        }
+
+        if ($this->openaiKey !== '') {
+            $url     = $this->aiBaseUrl . '/images/generations';
+            $payload = [
+                'model'  => 'dall-e-3',
+                'prompt' => $cleanPrompt,
+                'n'      => 1,
+                'size'   => '1024x1024',
+                'response_format' => 'b64_json',
+            ];
+            $res = $this->httpPostJson($url, $payload, [
+                'Authorization: Bearer ' . $this->openaiKey,
+            ]);
+            if (! empty($res['ok'])) {
+                $decoded = json_decode((string) ($res['raw_body'] ?? ''), true);
+                $b64     = $decoded['data'][0]['b64_json'] ?? '';
+                if ($b64 !== '') {
+                    return ['ok' => true, 'image_url' => 'data:image/png;base64,' . $b64, 'provider' => 'openai'];
+                }
+                $remoteUrl = $decoded['data'][0]['url'] ?? '';
+                if ($remoteUrl !== '') {
+                    return ['ok' => true, 'image_url' => $remoteUrl, 'provider' => 'openai'];
+                }
+            }
+        }
+
+        if ($this->geminiKey !== '') {
+            $url = 'https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key='
+                . urlencode($this->geminiKey);
+            $payload = [
+                'instances'  => [['prompt' => $cleanPrompt]],
+                'parameters' => ['sampleCount' => 1, 'aspectRatio' => '16:9'],
+            ];
+            $res = $this->httpPostJson($url, $payload, []);
+            if (! empty($res['ok'])) {
+                $decoded = json_decode((string) ($res['raw_body'] ?? ''), true);
+                $b64     = $decoded['predictions'][0]['bytesBase64Encoded'] ?? '';
+                if ($b64 !== '') {
+                    return ['ok' => true, 'image_url' => 'data:image/png;base64,' . $b64, 'provider' => 'gemini'];
+                }
+            }
+        }
+
+        return [
+            'ok'         => false,
+            'error_code' => $this->isConfigured() ? 'image_unavailable' : 'missing_key',
+            'error'      => 'External image generation model is unavailable.',
+        ];
+    }
+
+    /**
+     * Synthesize natural human speech (MP3) via official OpenAI TTS (`nova` warm female voice)
+     * when `app.openaiApiKey` is configured.
+     *
+     * @return array{ok: bool, audio_base64?: string, mime?: string}
+     */
+    public function synthesizeSpeech(string $text): array
+    {
+        $clean = trim(mb_substr($text, 0, 1200));
+        if ($clean === '' || $this->openaiKey === '') {
+            return ['ok' => false];
+        }
+
+        $url     = $this->aiBaseUrl . '/audio/speech';
+        $payload = [
+            'model'           => 'tts-1',
+            'voice'           => 'nova',
+            'input'           => $clean,
+            'speed'           => 0.96,
+            'response_format' => 'mp3',
+        ];
+
+        if ($this->httpTransport !== null) {
+            return ['ok' => false];
+        }
+
+        if (! function_exists('curl_init')) {
+            return ['ok' => false];
+        }
+
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_POST           => true,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 20,
+            CURLOPT_HTTPHEADER     => [
+                'Content-Type: application/json',
+                'Authorization: Bearer ' . $this->openaiKey,
+            ],
+            CURLOPT_POSTFIELDS     => json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        ]);
+        $raw    = curl_exec($ch);
+        $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if ($status >= 200 && $status < 300 && is_string($raw) && strlen($raw) > 256) {
+            return [
+                'ok'           => true,
+                'audio_base64' => base64_encode($raw),
+                'mime'         => 'audio/mpeg',
+            ];
+        }
+
+        return ['ok' => false];
+    }
 }

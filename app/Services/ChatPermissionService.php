@@ -125,6 +125,15 @@ class ChatPermissionService
         return false;
     }
 
+    public function canGenerateImages(array $actor): bool
+    {
+        if (empty($actor['logged_in'])) {
+            return false;
+        }
+
+        return in_array((string) ($actor['role'] ?? ''), ['super_admin', 'college_president', 'teacher'], true);
+    }
+
     /**
      * Returns an SQL filter clause (`e.deleted_at IS NULL ...`) and bindings
      * for scoping `events` queries by role.
