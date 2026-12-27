@@ -237,7 +237,7 @@ $isActive  = static fn (string $prefix): string => str_starts_with($uriPath, tri
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
-<script src="<?= base_url('assets/js/app.js?v=6') ?>"></script>
+<script src="<?= base_url('assets/js/app.js?v=11') ?>"></script>
 <?= $extraScripts ?? '' ?>
 </body>
 </html>

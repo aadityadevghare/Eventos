@@ -72,8 +72,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const chatSendBtn = document.getElementById('dsChatbotSendBtn');
     const chatMicBtn = document.getElementById('dsChatbotMicBtn');
     const chatAutoSpeakBtn = document.getElementById('dsChatbotAutoSpeakBtn');
-    const chatLangSelect = document.getElementById('dsChatbotLangSelect');
-    const chatVoiceSelect = document.getElementById('dsChatbotVoiceSelect');
     const chatVoiceStatus = document.getElementById('dsChatbotVoiceStatus');
     const chatMessages = document.getElementById('dsChatbotMessages');
     const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
@@ -88,17 +86,17 @@ document.addEventListener('DOMContentLoaded', () => {
     let speechVoices = [];
     const initialMessagesMarkup = chatMessages ? chatMessages.innerHTML : '';
 
-    if (chatLangSelect) {
-        try {
-            const savedLang = localStorage.getItem('outplay_chat_lang');
-            if (savedLang && [...chatLangSelect.options].some((o) => o.value === savedLang)) {
-                chatLangSelect.value = savedLang;
-            }
-            chatLangSelect.addEventListener('change', () => {
-                try { localStorage.setItem('outplay_chat_lang', chatLangSelect.value); } catch (_) {}
-            });
-        } catch (_) {}
-    }
+    const setVoiceStatus = (msg) => {
+        if (!chatVoiceStatus) return;
+        const text = String(msg || '').trim();
+        if (!text || text === 'Ready') {
+            chatVoiceStatus.textContent = '';
+            chatVoiceStatus.classList.add('d-none');
+        } else {
+            chatVoiceStatus.textContent = text;
+            chatVoiceStatus.classList.remove('d-none');
+        }
+    };
 
     // =========================================================================
     // MULTILINGUAL TEXT-TO-SPEECH (PLAY / LISTEN) & SPEECH-TO-TEXT (MIC)
@@ -122,32 +120,15 @@ document.addEventListener('DOMContentLoaded', () => {
         if (vl === locale.toLowerCase()) s += 24;
         else if (vl.startsWith(langPrefix + '-') || vl === langPrefix) s += 18;
 
-        // Penalize harsh legacy Windows SAPI5 desktop voices
+        // Exclude harsh male desktop voices so fallback never flips gender/tone mid-conversation
+        if (/\b(david|mark|ravi|hemant|george|richard|prabhat|madhur)\b/.test(name) && !isNeuralVoice(v)) s -= 200;
         if (/desktop|espeak/.test(name)) s -= 45;
-        if (/\b(david|mark|ravi|hemant|george|richard|hazel|susan|heera|kalpana|zira)\b/.test(name) && !isNeuralVoice(v)) s -= 40;
+        if (/\b(hazel|susan|heera|kalpana|zira)\b/.test(name) && !isNeuralVoice(v)) s -= 30;
         return s;
     };
 
     const populateVoiceDropdown = () => {
-        if (!chatVoiceSelect) return;
-        const prev = chatVoiceSelect.value || 'auto';
-        const sorted = speechVoices.slice().sort((a, b) => scoreVoice(b, 'en-IN') - scoreVoice(a, 'en-IN'));
-        chatVoiceSelect.innerHTML = '<option value="auto">Best Soft Voice</option>';
-        sorted.forEach((v) => {
-            const opt = document.createElement('option');
-            opt.value = v.name;
-            const cleanName = v.name.replace(/Microsoft\s+|\s+Online\s*\(Natural\)/gi, '').trim();
-            const tag = isNeuralVoice(v) ? ' [Natural]' : '';
-            opt.textContent = `${cleanName} (${v.lang})${tag}`;
-            chatVoiceSelect.appendChild(opt);
-        });
-        if (Array.from(chatVoiceSelect.options).some((o) => o.value === prev)) {
-            chatVoiceSelect.value = prev;
-        }
-        const hasNeural = sorted.some(isNeuralVoice);
-        if (chatVoiceStatus && sorted.length && !hasNeural) {
-            chatVoiceStatus.textContent = 'Tip: Open in Edge for Natural AI Voice';
-        }
+        // Automatic soft neural voice selection; no manual selector clutter
     };
 
     const loadSpeechVoices = () => {
@@ -179,17 +160,17 @@ document.addEventListener('DOMContentLoaded', () => {
     const cleanTextForSpeech = (rawText) => String(rawText || '')
         .replace(/```[\s\S]*?```/g, ' ')
         .replace(/`([^`]+)`/g, '$1')
+        .replace(/\bOUTPLAY\b/g, 'Outplay')
+        .replace(/[—–]+/g, ', ')
         .replace(/\|/g, ', ')
         .replace(/[-*_#>{}[\]]/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
 
     const detectSpeechLocale = (text) => {
-        const chosen = chatLangSelect?.value || 'auto';
-        if (chosen !== 'auto') return chosen;
         const s = String(text || '');
         if (/[\u0900-\u097F]/.test(s)) {
-            if (/(आहे|आहेत|कसे|कशी|काय|सांगा|तुम्ही|मी|माझ्या|स्पर्धा|नोंदणी|खर्च|अहवाल|मराठी|तयार|करा|होय|नाही|माहिती|मला)/.test(s)) {
+            if (/(आहे|आहेत|कसे|कशी|काय|सांगा|तुम्ही|मी|माझ्या|स्पर्धा|नोंदणी|खर्च|अहवाल|मराठी|तयार|करा|होय|नाही|माहिती|मला|आसा|म्हाका|कितें)/.test(s)) {
                 return 'mr-IN';
             }
             return 'hi-IN';
@@ -201,14 +182,23 @@ document.addEventListener('DOMContentLoaded', () => {
         if (/[\u0C80-\u0CFF]/.test(s)) return 'kn-IN';
         if (/[\u0D00-\u0D7F]/.test(s)) return 'ml-IN';
         if (/[\u0A00-\u0A7F]/.test(s)) return 'pa-IN';
+        if (/[\u0B00-\u0B7F]/.test(s)) return 'or-IN';
         if (/[\u0600-\u06FF]/.test(s)) return 'ar-SA';
         if (/[\u3040-\u30FF\u4E00-\u9FAF]/.test(s)) return 'ja-JP';
-        if (/\b(kasa|aahe|nondani|spardha|kharch|ahwal|marathi|sanga)\b/i.test(s)) return 'mr-IN';
-        if (/\b(kaise|kya|batao|banao|karo|chahiye|mujhe|namaste|hinglish)\b/i.test(s)) return 'hi-IN';
+        if (/\b(kasa|aahe|aahet|ahe|nondani|spardha|kharch|ahwal|marathi|sanga|koso|maka|tuka|kitem)\b/i.test(s)) return 'mr-IN';
+        if (/\b(kaise|kya|batao|banao|karo|chahiye|mujhe|namaste|hinglish|bhai|yaar|aaj|hai|hain|nahi|haan)\b/i.test(s)) return 'hi-IN';
         return 'en-IN';
     };
 
     const stopSpeaking = () => {
+        if (ttsAbortCtrl) {
+            try { ttsAbortCtrl.abort(); } catch (_) {}
+            ttsAbortCtrl = null;
+        }
+        if (activeAudioSource) {
+            try { activeAudioSource.onended = null; activeAudioSource.stop(); } catch (_) {}
+            activeAudioSource = null;
+        }
         if (activeAudioEl) {
             activeAudioEl.pause();
             activeAudioEl.src = '';
@@ -218,6 +208,7 @@ document.addEventListener('DOMContentLoaded', () => {
             window.speechSynthesis.cancel();
         }
         window.__opActiveUtterance = null;
+        setVoiceStatus('');
         if (activeSpeakBtn) {
             activeSpeakBtn.classList.remove('is-speaking');
             activeSpeakBtn.innerHTML = '<i class="bi bi-volume-up-fill me-1"></i>Listen';
@@ -226,11 +217,12 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     };
 
+    let lockedFallbackVoiceName = null;
     const pickSweetestVoice = (locale) => {
-        const pickedName = chatVoiceSelect?.value || 'auto';
-        if (pickedName !== 'auto') {
-            const manual = speechVoices.find((v) => v.name === pickedName);
-            if (manual) return manual;
+        const isIndicScript = locale !== 'en-IN' && !locale.startsWith('en-');
+        if (!isIndicScript && lockedFallbackVoiceName) {
+            const pinned = speechVoices.find((v) => v.name === lockedFallbackVoiceName);
+            if (pinned) return pinned;
         }
         const langPrefix = locale.split('-')[0].toLowerCase();
         const matching = speechVoices.filter((v) => {
@@ -239,13 +231,15 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         const pool = matching.length ? matching : speechVoices;
         if (!pool.length) return null;
-        return pool.slice().sort((a, b) => scoreVoice(b, locale) - scoreVoice(a, locale))[0] || null;
+        const chosen = pool.slice().sort((a, b) => scoreVoice(b, locale) - scoreVoice(a, locale))[0] || null;
+        if (!isIndicScript && chosen) lockedFallbackVoiceName = chosen.name;
+        return chosen;
     };
 
     const speakWithBrowserVoice = (spoken, triggerBtn) => {
         if (!('speechSynthesis' in window)) {
             if (activeSpeakBtn === triggerBtn) stopSpeaking();
-            if (chatVoiceStatus) chatVoiceStatus.textContent = 'Audio playback unavailable';
+            setVoiceStatus('Audio playback unavailable');
             return;
         }
 
@@ -253,21 +247,21 @@ document.addEventListener('DOMContentLoaded', () => {
             loadSpeechVoices();
         }
 
-        const locale = detectSpeechLocale(spoken);
+        // Only switch locale when message actually contains non-Latin script (Hindi/Marathi/Tamil/Telugu/etc.);
+        // keep English, Hinglish, and Romanized replies on ONE locked voice so voice never flips!
+        const hasNonLatinScript = /[^\u0000-\u024F\s.,!?'"():;\-0-9]/.test(spoken);
+        const locale = hasNonLatinScript ? detectSpeechLocale(spoken) : 'en-IN';
         const bestVoice = pickSweetestVoice(locale);
         const natural = isNeuralVoice(bestVoice);
 
-        if (chatVoiceStatus) {
-            const vLabel = bestVoice ? bestVoice.name.replace(/Microsoft\s+|\s+Online\s*\(Natural\)/gi, '').trim() : locale;
-            chatVoiceStatus.textContent = `Speaking · ${vLabel}`;
-        }
+        setVoiceStatus('Speaking · Soft Fixed Voice');
 
         const utter = new SpeechSynthesisUtterance(spoken);
         utter.lang = bestVoice?.lang || locale;
         if (bestVoice) utter.voice = bestVoice;
-        utter.rate = natural ? 0.95 : 0.89;
-        utter.pitch = natural ? 1.0 : 0.88;
-        utter.volume = natural ? 0.95 : 0.84;
+        utter.rate = natural ? 0.90 : 0.86;
+        utter.pitch = natural ? 0.96 : 0.88;
+        utter.volume = natural ? 0.78 : 0.68;
 
         // Keep strong reference on window so Chromium GC never drops the utterance mid-playback
         window.__opActiveUtterance = utter;
@@ -277,14 +271,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 window.__opActiveUtterance = null;
             }
             if (activeSpeakBtn === triggerBtn) stopSpeaking();
-            if (chatVoiceStatus) chatVoiceStatus.textContent = 'Ready';
+            setVoiceStatus('');
         };
         utter.onerror = () => {
             if (window.__opActiveUtterance === utter) {
                 window.__opActiveUtterance = null;
             }
             if (activeSpeakBtn === triggerBtn) stopSpeaking();
-            if (chatVoiceStatus) chatVoiceStatus.textContent = 'Ready';
+            setVoiceStatus('');
         };
 
         try {
@@ -294,8 +288,112 @@ document.addEventListener('DOMContentLoaded', () => {
             window.speechSynthesis.speak(utter);
         } catch (_) {
             if (activeSpeakBtn === triggerBtn) stopSpeaking();
-            if (chatVoiceStatus) chatVoiceStatus.textContent = 'Audio error — try again';
+            setVoiceStatus('Audio error — try again');
         }
+    };
+
+    const ttsAudioCache = new Map();
+    const SILENT_WAV_URI = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+    const persistentHtmlAudio = new Audio();
+    const AudioCtxApi = window.AudioContext || window.webkitAudioContext;
+    let sharedAudioCtx = null;
+    let activeAudioSource = null;
+    let ttsAbortCtrl = null;
+    let activeBlobUrl = null;
+
+    const unlockAudioCtx = () => {
+        try {
+            if (!persistentHtmlAudio.dataset.unlocked) {
+                persistentHtmlAudio.src = SILENT_WAV_URI;
+                persistentHtmlAudio.volume = 0.01;
+                persistentHtmlAudio.play().then(() => {
+                    if (persistentHtmlAudio.src === SILENT_WAV_URI) persistentHtmlAudio.pause();
+                    persistentHtmlAudio.dataset.unlocked = '1';
+                }).catch(() => {});
+            }
+        } catch (_) {}
+
+        if (!AudioCtxApi) return null;
+        try {
+            if (!sharedAudioCtx) {
+                sharedAudioCtx = new AudioCtxApi();
+            }
+            if (sharedAudioCtx.state === 'suspended') {
+                sharedAudioCtx.resume().catch(() => {});
+            }
+            return sharedAudioCtx;
+        } catch (_) {
+            return null;
+        }
+    };
+
+    const base64ToUint8 = (b64) => {
+        const bin = atob(b64);
+        const len = bin.length;
+        const bytes = new Uint8Array(len);
+        for (let i = 0; i < len; i++) bytes[i] = bin.charCodeAt(i);
+        return bytes;
+    };
+
+    const playWavBytesSoftly = async (bytes, mime, spoken, triggerBtn) => {
+        const ctx = unlockAudioCtx();
+        if (ctx) {
+            try {
+                if (ctx.state === 'suspended') {
+                    await Promise.race([
+                        ctx.resume(),
+                        new Promise((resolve) => setTimeout(resolve, 250)),
+                    ]);
+                }
+                if (ctx.state === 'running') {
+                    const copyBuf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+                    const audioBuf = await ctx.decodeAudioData(copyBuf);
+                    if (triggerBtn && activeSpeakBtn !== triggerBtn) return;
+
+                    const src = ctx.createBufferSource();
+                    const gain = ctx.createGain();
+                    src.buffer = audioBuf;
+                    gain.gain.setValueAtTime(0.01, ctx.currentTime);
+                    gain.gain.linearRampToValueAtTime(0.84, ctx.currentTime + 0.06);
+                    src.connect(gain);
+                    gain.connect(ctx.destination);
+
+                    activeAudioSource = src;
+                    if (triggerBtn) triggerBtn.innerHTML = '<i class="bi bi-stop-fill me-1"></i>Stop';
+                    setVoiceStatus('Speaking · Gentle AI Voice');
+                    src.onended = () => {
+                        if (activeAudioSource === src) activeAudioSource = null;
+                        if (activeSpeakBtn === triggerBtn) stopSpeaking();
+                        setVoiceStatus('');
+                    };
+                    src.start(0);
+                    return;
+                }
+            } catch (_) {
+                // Fall through to persistent HTMLAudioElement below
+            }
+        }
+
+        if (activeBlobUrl) {
+            try { URL.revokeObjectURL(activeBlobUrl); } catch (_) {}
+            activeBlobUrl = null;
+        }
+        const blobUrl = URL.createObjectURL(new Blob([bytes], { type: mime || 'audio/wav' }));
+        activeBlobUrl = blobUrl;
+
+        persistentHtmlAudio.pause();
+        persistentHtmlAudio.src = blobUrl;
+        persistentHtmlAudio.currentTime = 0;
+        persistentHtmlAudio.volume = 0.84;
+        activeAudioEl = persistentHtmlAudio;
+        if (triggerBtn) triggerBtn.innerHTML = '<i class="bi bi-stop-fill me-1"></i>Stop';
+        setVoiceStatus('Speaking · Gentle AI Voice');
+        persistentHtmlAudio.onended = () => {
+            if (activeSpeakBtn === triggerBtn) stopSpeaking();
+            setVoiceStatus('');
+        };
+        persistentHtmlAudio.onerror = () => speakWithBrowserVoice(spoken, triggerBtn);
+        persistentHtmlAudio.play().catch(() => speakWithBrowserVoice(spoken, triggerBtn));
     };
 
     const speakReply = (rawText, triggerBtn = null) => {
@@ -305,22 +403,35 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         const wasBusy = 'speechSynthesis' in window && (window.speechSynthesis.speaking || window.speechSynthesis.pending);
         stopSpeaking();
+        unlockAudioCtx();
 
         const spoken = cleanTextForSpeech(rawText);
         if (!spoken) return;
+        const ttsText = spoken.length > 480 ? spoken.slice(0, 480).replace(/\s+\S*$/, '') : spoken;
 
         if (triggerBtn) {
             activeSpeakBtn = triggerBtn;
             triggerBtn.classList.add('is-speaking');
-            triggerBtn.innerHTML = '<i class="bi bi-stop-fill me-1"></i>Stop';
+            triggerBtn.innerHTML = '<i class="bi bi-soundwave me-1"></i>Loading...';
             triggerBtn.setAttribute('aria-pressed', 'true');
         }
 
         const serverTtsEnabled = chatPanel?.getAttribute('data-server-tts') === '1';
         if (serverTtsEnabled) {
-            const body = new URLSearchParams({ text: spoken });
+            if (ttsAudioCache.has(ttsText)) {
+                const cached = ttsAudioCache.get(ttsText);
+                playWavBytesSoftly(cached.bytes, cached.mime, ttsText, triggerBtn);
+                return;
+            }
+
+            setVoiceStatus('Preparing gentle voice...');
+            const ctrl = new AbortController();
+            ttsAbortCtrl = ctrl;
+            const body = new URLSearchParams({ text: ttsText });
+
             fetch(`${baseUrl}chatbot/tts`, {
                 method: 'POST',
+                signal: ctrl.signal,
                 headers: {
                     'Content-Type': 'application/x-www-form-urlencoded',
                     'X-Requested-With': 'XMLHttpRequest',
@@ -330,23 +441,30 @@ document.addEventListener('DOMContentLoaded', () => {
             })
                 .then((res) => res.json())
                 .then((ttsData) => {
+                    if (ttsAbortCtrl === ctrl) ttsAbortCtrl = null;
                     if (triggerBtn && activeSpeakBtn !== triggerBtn) return;
                     if (ttsData.ok && !ttsData.use_browser && ttsData.audio_base64) {
-                        const audio = new Audio(`data:${ttsData.mime || 'audio/mpeg'};base64,${ttsData.audio_base64}`);
-                        activeAudioEl = audio;
-                        if (chatVoiceStatus) chatVoiceStatus.textContent = 'Speaking · Neural AI Voice';
-                        audio.onended = () => {
-                            if (activeSpeakBtn === triggerBtn) stopSpeaking();
-                            if (chatVoiceStatus) chatVoiceStatus.textContent = 'Ready';
-                        };
-                        audio.onerror = () => speakWithBrowserVoice(spoken, triggerBtn);
-                        audio.play().catch(() => speakWithBrowserVoice(spoken, triggerBtn));
+                        const bytes = base64ToUint8(ttsData.audio_base64);
+                        const mime = ttsData.mime || 'audio/wav';
+                        ttsAudioCache.set(ttsText, { bytes, mime });
+                        playWavBytesSoftly(bytes, mime, ttsText, triggerBtn);
                     } else {
-                        speakWithBrowserVoice(spoken, triggerBtn);
+                        if (triggerBtn) triggerBtn.innerHTML = '<i class="bi bi-stop-fill me-1"></i>Stop';
+                        speakWithBrowserVoice(ttsText, triggerBtn);
                     }
                 })
-                .catch(() => speakWithBrowserVoice(spoken, triggerBtn));
+                .catch((err) => {
+                    if (ttsAbortCtrl === ctrl) ttsAbortCtrl = null;
+                    if (err && err.name === 'AbortError') return;
+                    if (triggerBtn && activeSpeakBtn !== triggerBtn) return;
+                    if (triggerBtn) triggerBtn.innerHTML = '<i class="bi bi-stop-fill me-1"></i>Stop';
+                    speakWithBrowserVoice(ttsText, triggerBtn);
+                });
             return;
+        }
+
+        if (triggerBtn) {
+            triggerBtn.innerHTML = '<i class="bi bi-stop-fill me-1"></i>Stop';
         }
 
         // Synchronous speak inside click gesture when idle; brief 60ms delay only if canceling an active utterance
@@ -367,7 +485,11 @@ document.addEventListener('DOMContentLoaded', () => {
         chatAutoSpeakBtn.innerHTML = autoSpeakEnabled
             ? '<i class="bi bi-volume-up-fill"></i>'
             : '<i class="bi bi-volume-mute"></i>';
-        if (!autoSpeakEnabled) stopSpeaking();
+        if (autoSpeakEnabled) {
+            unlockAudioCtx();
+        } else {
+            stopSpeaking();
+        }
     });
 
     const escapeHtml = (str) => String(str)
@@ -818,9 +940,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (activeThreadUid) {
                 body.append('thread_uid', activeThreadUid);
             }
-            if (chatLangSelect?.value) {
-                body.append('lang', chatLangSelect.value);
-            }
+            body.append('lang', 'auto');
 
             const res = await fetch(`${baseUrl}chatbot/ask`, {
                 method: 'POST',
@@ -866,43 +986,61 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     };
 
-    // Speech-to-Text Microphone Input (supports any selected or browser language)
+    // Speech-to-Text Microphone Input (supports Indian accents, Hinglish & continuous phrasing)
     const SpeechRecognitionApi = window.SpeechRecognition || window.webkitSpeechRecognition;
     let recognition = null;
     let isListening = false;
+    let micSilenceTimer = null;
 
     if (chatMicBtn) {
         if (!SpeechRecognitionApi) {
             chatMicBtn.addEventListener('click', () => {
-                if (chatVoiceStatus) chatVoiceStatus.textContent = 'Use Chrome/Edge for voice mic input';
+                setVoiceStatus('Use Chrome/Edge for voice mic input');
             });
         } else {
             chatMicBtn.addEventListener('click', () => {
                 if (isListening && recognition) {
-                    recognition.stop();
+                    clearTimeout(micSilenceTimer);
+                    try { recognition.stop(); } catch (_) {}
                     return;
                 }
                 stopSpeaking();
+                unlockAudioCtx();
                 recognition = new SpeechRecognitionApi();
-                const chosenLang = chatLangSelect?.value || 'auto';
-                recognition.lang = chosenLang !== 'auto' ? chosenLang : (navigator.language || 'en-IN');
+                const navLang = (navigator.language || '').trim();
+                recognition.lang = (!navLang || navLang.toLowerCase().startsWith('en')) ? 'en-IN' : navLang;
+                recognition.continuous = true;
                 recognition.interimResults = true;
                 recognition.maxAlternatives = 1;
 
                 let finalTranscript = '';
+                let hadSpeech = false;
+                const scheduleAutoStop = () => {
+                    clearTimeout(micSilenceTimer);
+                    micSilenceTimer = setTimeout(() => {
+                        if (isListening && recognition) {
+                            try { recognition.stop(); } catch (_) {}
+                        }
+                    }, 2200);
+                };
+
                 recognition.onstart = () => {
                     isListening = true;
                     chatMicBtn.classList.add('is-listening');
                     chatMicBtn.setAttribute('aria-pressed', 'true');
-                    if (chatVoiceStatus) {
-                        chatVoiceStatus.textContent = chosenLang === 'auto'
-                            ? `Listening (${recognition.lang}) · Pick language for native voice`
-                            : `Listening (${recognition.lang})...`;
-                    }
+                    setVoiceStatus('Listening — speak now (tap mic again to send)...');
+                    clearTimeout(micSilenceTimer);
+                    micSilenceTimer = setTimeout(() => {
+                        if (isListening && recognition && !hadSpeech) {
+                            try { recognition.stop(); } catch (_) {}
+                        }
+                    }, 7000);
                 };
                 recognition.onresult = (event) => {
+                    hadSpeech = true;
                     let interim = '';
-                    for (let i = event.resultIndex; i < event.results.length; i++) {
+                    finalTranscript = '';
+                    for (let i = 0; i < event.results.length; i++) {
                         const t = event.results[i][0].transcript;
                         if (event.results[i].isFinal) {
                             finalTranscript += t + ' ';
@@ -913,25 +1051,34 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (chatInput) {
                         chatInput.value = (finalTranscript + interim).trim();
                     }
+                    scheduleAutoStop();
                 };
                 recognition.onerror = (ev) => {
+                    clearTimeout(micSilenceTimer);
                     isListening = false;
                     chatMicBtn.classList.remove('is-listening');
                     chatMicBtn.setAttribute('aria-pressed', 'false');
-                    if (chatVoiceStatus) {
-                        chatVoiceStatus.textContent = ev.error === 'not-allowed'
-                            ? 'Mic permission blocked in browser'
-                            : 'Mic error — try again';
-                    }
+                    const errMap = {
+                        'not-allowed': 'Allow microphone permission in browser address bar',
+                        'audio-capture': 'No working microphone found on device',
+                        'no-speech': 'Did not hear anything — tap mic and speak closer',
+                        'network': 'Speech recognition needs internet access in Chrome/Edge',
+                    };
+                    setVoiceStatus(errMap[ev.error] || `Mic error (${ev.error}) — try again`);
                 };
                 recognition.onend = () => {
+                    clearTimeout(micSilenceTimer);
                     isListening = false;
                     chatMicBtn.classList.remove('is-listening');
                     chatMicBtn.setAttribute('aria-pressed', 'false');
-                    if (chatVoiceStatus) chatVoiceStatus.textContent = 'Mic & Audio Ready';
                     const spokenText = (finalTranscript || chatInput?.value || '').trim();
                     if (spokenText) {
+                        setVoiceStatus('');
                         sendChatQuery(spokenText, true);
+                    } else if (!hadSpeech) {
+                        setVoiceStatus('No speech caught — tap mic & speak clearly');
+                    } else {
+                        setVoiceStatus('');
                     }
                 };
 
@@ -940,12 +1087,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 } catch (_) {
                     isListening = false;
                     chatMicBtn.classList.remove('is-listening');
+                    setVoiceStatus('Could not start microphone — try again');
                 }
             });
         }
     }
 
     chatFab?.addEventListener('click', () => {
+        unlockAudioCtx();
         chatPanel?.classList.toggle('open');
         if (chatPanel?.classList.contains('open')) {
             chatInput?.focus();
@@ -1022,6 +1171,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     chatForm?.addEventListener('submit', (e) => {
         e.preventDefault();
+        unlockAudioCtx();
         sendChatQuery(chatInput?.value || '');
     });
 

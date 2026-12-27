@@ -108,34 +108,7 @@ $serverTtsAvailable = trim((string) env('app.openaiApiKey', env('OPENAI_API_KEY'
         </div>
     </div>
 
-    <div class="ds-chat-lang-bar px-2 py-1 border-top d-flex flex-wrap align-items-center justify-content-between gap-1">
-        <div class="d-flex align-items-center gap-1 overflow-hidden">
-            <i class="bi bi-translate small"></i>
-            <select id="dsChatbotLangSelect" class="form-select form-select-sm py-0 ds-chat-lang-select" aria-label="Voice & Reply Language">
-                <option value="auto">Auto (Any Language)</option>
-                <option value="en-IN">English</option>
-                <option value="mr-IN">मराठी (Marathi)</option>
-                <option value="hi-IN">हिन्दी (Hindi)</option>
-                <option value="gu-IN">ગુજરાતી (Gujarati)</option>
-                <option value="ta-IN">தமிழ் (Tamil)</option>
-                <option value="te-IN">తెలుగు (Telugu)</option>
-                <option value="bn-IN">বাংলা (Bengali)</option>
-                <option value="kn-IN">ಕನ್ನಡ (Kannada)</option>
-                <option value="ml-IN">മലയാളം (Malayalam)</option>
-                <option value="pa-IN">ਪੰਜਾਬੀ (Punjabi)</option>
-                <option value="ur-PK">اردو (Urdu)</option>
-                <option value="es-ES">Español (Spanish)</option>
-                <option value="fr-FR">Français (French)</option>
-                <option value="de-DE">Deutsch (German)</option>
-                <option value="ar-SA">العربية (Arabic)</option>
-                <option value="ja-JP">日本語 (Japanese)</option>
-            </select>
-            <select id="dsChatbotVoiceSelect" class="form-select form-select-sm py-0 ds-chat-voice-select" aria-label="Select AI Voice" title="Choose Voice">
-                <option value="auto">Best Soft Voice</option>
-            </select>
-        </div>
-        <span id="dsChatbotVoiceStatus" class="ds-chat-voice-status text-truncate">Ready</span>
-    </div>
+    <div id="dsChatbotVoiceStatus" class="ds-chat-voice-status px-3 py-1 border-top d-none text-truncate"></div>
 
     <form id="dsChatbotForm" class="p-2 border-top bg-white d-flex align-items-center gap-2">
         <button type="button" id="dsChatbotMicBtn" class="btn btn-outline-secondary btn-sm ds-chat-mic-btn flex-shrink-0" title="Speak with Microphone" aria-label="Speak with Microphone" aria-pressed="false">

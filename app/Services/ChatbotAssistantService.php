@@ -94,6 +94,13 @@ class ChatbotAssistantService
 
         // Instant deterministic answer for exact date/day/time queries (<5ms, zero 2023 training-cutoff hallucination)
         if ($this->isDateOrTimeQuery($msg) && in_array($targetLang['code'] ?? 'en', ['en', 'hi_latn', 'mr_latn'], true)) {
+            $dateCode = $targetLang['code'] ?? 'en';
+            $dateLine = match ($dateCode) {
+                'hi_latn' => 'Aaj ki date **' . date('l, d F Y') . '** hai (Current time: **' . date('h:i A') . ' IST**).',
+                'mr_latn' => 'Aajchi tarikh **' . date('l, d F Y') . '** aahe (Vel: **' . date('h:i A') . ' IST**).',
+                default   => "Today's date is **" . date('l, d F Y') . "** (Current time: **" . date('h:i A') . " IST**).",
+            };
+
             return $this->recordDirectSystemTurn(
                 $msg,
                 $thread,
@@ -101,7 +108,7 @@ class ChatbotAssistantService
                 $userId,
                 $sessionToken,
                 $role,
-                "Today's date is **" . date('l, d F Y') . "** (Current time: **" . date('h:i A') . " IST**)."
+                $dateLine
             );
         }
 
@@ -132,21 +139,79 @@ class ChatbotAssistantService
             ];
         }
 
-        // Fast RBAC guard for explicit image / logo / poster / banner generation requests before calling LLM
-        if ($this->isExplicitImageGenerationRequest($msg) && ! $this->permissions->canGenerateImages($actor)) {
-            $imgDenied = $role === 'guest'
-                ? 'Access restricted: Guests cannot generate event images or logos. Please sign in as a College President, Teacher / Coordinator, or Super Admin.'
-                : 'Access restricted: Only logged-in College President, Teacher / Coordinator, or Super Admin accounts have access to generate event images and logos.';
+        // Fast RBAC guard & direct image generation for explicit image/logo/poster/banner requests
+        if ($this->isExplicitImageGenerationRequest($msg)) {
+            if (! $this->permissions->canGenerateImages($actor)) {
+                $imgDenied = $role === 'guest'
+                    ? 'Access restricted: Guests cannot generate event images or logos. Please sign in as a College President, Teacher / Coordinator, or Super Admin.'
+                    : 'Access restricted: Only logged-in College President, Teacher / Coordinator, or Super Admin accounts have access to generate event images and logos.';
 
-            return $this->recordUnauthorizedTurn(
-                $msg,
-                $thread,
-                $targetLang,
-                $userId,
-                $sessionToken,
-                $role,
-                $imgDenied
-            );
+                return $this->recordUnauthorizedTurn(
+                    $msg,
+                    $thread,
+                    $targetLang,
+                    $userId,
+                    $sessionToken,
+                    $role,
+                    $imgDenied
+                );
+            }
+
+            if (! $this->ai->hasHttpTransport()) {
+                $imgRes      = $this->ai->generateImage($msg);
+                $externalUrl = (! empty($imgRes['ok']) && ! empty($imgRes['image_url']))
+                    ? (string) $imgRes['image_url']
+                    : null;
+                $images = $this->designs->generateEventDesignConcepts($msg, $externalUrl);
+                if ($images !== []) {
+                    $imageUrl = (string) ($images[0]['url'] ?? '');
+                    $status   = $this->ai->getStatus();
+                    $replyText = $this->enforceLockedLanguageOutput(
+                        'Here are the generated event visual concepts below. Click **PNG** or **SVG** on any card to download, or tell me the event title and theme to customize further.',
+                        $targetLang,
+                        true
+                    );
+                    $meta = [
+                        'mode'           => 'image',
+                        'provider'       => $status['provider'] ?? 'outplay_design_studio',
+                        'model'          => $status['model'] ?? '',
+                        'lang'           => $targetLang['code'],
+                        'images'         => $images,
+                        'image_url'      => $imageUrl,
+                        'image_provider' => $externalUrl !== null
+                            ? (string) ($imgRes['provider'] ?? 'external')
+                            : 'outplay_design_studio',
+                    ];
+                    $messageId = $this->messages->recordTurn([
+                        'thread_id'     => (int) $thread['id'],
+                        'user_id'       => $userId,
+                        'session_token' => $sessionToken !== '' ? $sessionToken : 'guest',
+                        'user_role'     => $role,
+                        'user_message'  => $msg,
+                        'bot_reply'     => $replyText,
+                        'response_type' => 'image',
+                        'report_title'  => null,
+                        'report_html'   => null,
+                        'meta_json'     => json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                    ]);
+                    $this->threads->touchThread((int) $thread['id'], $msg);
+                    $updatedThread = $this->threads->find((int) $thread['id']);
+
+                    return [
+                        'ok'            => true,
+                        'message_id'    => $messageId,
+                        'thread_uid'    => $thread['thread_uid'],
+                        'thread_title'  => $updatedThread['title'] ?? $thread['title'],
+                        'reply'         => $replyText,
+                        'response_type' => 'image',
+                        'report_title'  => null,
+                        'report_html'   => null,
+                        'image_url'     => $imageUrl,
+                        'images'        => $images,
+                        'data_grounded' => false,
+                    ];
+                }
+            }
         }
 
         // Fast 1-step ChatGPT + OUTPLAY How-To path for open questions and platform guidance
@@ -451,7 +516,7 @@ class ChatbotAssistantService
                 $responseType = 'report';
 
                 $synthPrompt = $this->buildReportSummaryPrompt($actor, $targetLang['rule']);
-                $synthUser   = "User request: {$msg}\n\nReport Title: {$reportTitle}\nVerified Database Report Data (JSON):\n"
+                $synthUser   = "User request: {$msg}\nLanguage Instruction: {$targetLang['rule']}\n\nReport Title: {$reportTitle}\nVerified Database Report Data (JSON):\n"
                     . json_encode($reportRes['summary'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
                 $synthRes = $this->ai->chatCompletion($synthPrompt, array_merge($historyMsgs, [['role' => 'user', 'content' => $synthUser]]), [
@@ -462,7 +527,9 @@ class ChatbotAssistantService
                 if ($synthRes['ok']) {
                     $replyText = trim((string) $synthRes['content']);
                 } else {
-                    $replyText = "Generated **{$reportTitle}** from live database records. Use the report preview below to inspect, print, or export it as PDF.";
+                    $replyText = ($targetLang['code'] ?? 'en') === 'hi_latn'
+                        ? "Live database se **{$reportTitle}** taiyar kar di hai! Neeche preview, Print aur PDF download buttons se aap report dekh ya save kar sakte hain."
+                        : "Generated **{$reportTitle}** from live database records. Use the report preview below to inspect, print, or export it as PDF.";
                 }
                 $meta['context_hint'] = 'Generated report: ' . $reportTitle;
             }
@@ -683,8 +750,9 @@ OUTPUT ONLY VALID JSON matching this exact schema:
   "direct_reply": null
 }
 
-STRICT LANGUAGE & CONCISE REPLY RULES:
+STRICT LANGUAGE, FEMALE PERSONA & CONCISE REPLY RULES:
 - {$languageRule}
+- VOICE GENDER RULE: You speak with a warm, polite FEMALE voice. In Hindi, Hinglish, Marathi, Konkani, Gujarati, Punjabi, etc., ALWAYS refer to yourself using natural FEMININE grammar (e.g., "samjhati hoon", "bata rahi hoon", "kar sakti hoon", "de rahi hoon", "समझाती हूँ", "कर सकती हूँ", "सांगते") — NEVER use masculine self-reference verbs like "samjhata hoon", "karta hoon", "sakta hoon", or "raha hoon".
 - Never switch to another script or language unless the user explicitly asks to translate or writes in that language.
 - Keep replies warm, polite, natural, and genuinely helpful—NEVER limit the user to fixed menu commands!
 
@@ -727,8 +795,9 @@ STRICT GROUNDING & ACCURACY RULES:
 3. If a query failed or returned `unauthorized`, do not pretend you found data; explain clearly what could not be accessed.
 4. Preserve Judge strict anonymity: never speculate about student/team identities if role is `judge`.
 5. For students asking where to download certificates or passes, mention the actual platform paths when relevant (`/student/certificates`, `/student/passes`, `/student/results`, `/student/submissions`).
-6. Format cleanly and follow the locked output language:
+6. Format cleanly and follow the locked output language & female persona:
    - {$languageRule}
+   - Speak as a warm female assistant: in Hindi/Hinglish/Marathi, always use feminine self-reference grammar ("bata rahi hoon", "kar sakti hoon", "de rahi hoon", "बताती हूँ", "कर सकती हूँ" — never masculine "raha hoon"/"sakta hoon").
    - Write in clean Markdown ONLY (NEVER output raw HTML tags like `<p>` or `<br>`, and NEVER wrap Markdown tables inside ``` code fences). Never mix random scripts or foreign Cyrillic characters into Indic text.
    - Keep Markdown tables compact with 4-6 human-friendly columns (e.g. Event, Type, Venue, Date, Status) instead of dumping 15 raw database columns.
    - Use concise conversational intro + clear indicator that this is based on live platform data.
@@ -741,8 +810,11 @@ PROMPT;
     {
         $roleDisplay = $actor['role_display'] ?? 'User';
         return <<<PROMPT
-You are the OUTPLAY Intelligent AI Assistant summarizing a newly generated HTML report for a {$roleDisplay}.
-Write a brief, executive 3-5 bullet summary strictly using the Verified Database Report Data JSON provided. {$languageRule} Never invent numbers. Mention that the full structured report is rendered below with Print and PDF export options.
+You are the OUTPLAY Intelligent AI Assistant (female assistant persona) summarizing a newly generated HTML report for a {$roleDisplay}.
+STRICT LANGUAGE REQUIREMENT: {$languageRule}
+FEMALE GRAMMAR RULE: When writing in Hindi, Hinglish, Marathi, or other Indian languages, always use feminine first-person verbs ("taiyar kar di hai", "bata rahi hoon", "kar sakti hoon", "बता रही हूँ" — never masculine "raha hoon" or "sakta hoon").
+Write ALL headings, intro text, and 3-5 executive bullets in the user's exact language and script (e.g., if Hinglish, write naturally in Roman Hinglish like "Haan bilkul! Aapka Expense Report taiyar hai..." — NEVER write formal English-only paragraphs when the user wrote in Hinglish).
+Base every number strictly on the Verified Database Report Data JSON provided; never invent numbers, and mention that Print and PDF export options are available below.
 PROMPT;
     }
 
@@ -847,23 +919,27 @@ PROMPT;
             }
         }
 
-        // Inline explicit language instruction even when selector is "auto"
+        // Inline explicit language instruction even when automatic
         $inlineRequests = [
-            'hi' => ['Hindi', 'LOCKED OUTPUT LANGUAGE: Hindi (हिन्दी, Devanagari script only).', '/\b(in\s+hindi|hindi\s+me(?:in)?|speak\s+hindi|reply\s+in\s+hindi)\b|हिन्दी\s*में|हिंदी\s*में/iu'],
-            'mr' => ['Marathi', 'LOCKED OUTPUT LANGUAGE: Marathi (मराठी, Devanagari script only).', '/\b(in\s+marathi|marathi\s+madhe|marathi\s+me)\b|मराठीत|मराठी\s*मध्ये/iu'],
-            'gu' => ['Gujarati', 'LOCKED OUTPUT LANGUAGE: Gujarati (ગુજરાતી script).', '/\b(in\s+gujarati|gujarati\s+ma)\b|ગુજરાતીમાં/iu'],
-            'ta' => ['Tamil', 'LOCKED OUTPUT LANGUAGE: Tamil (தமிழ் script).', '/\b(in\s+tamil)\b|தமிழில்/iu'],
-            'te' => ['Telugu', 'LOCKED OUTPUT LANGUAGE: Telugu (తెలుగు script).', '/\b(in\s+telugu)\b|తెలుగులో/iu'],
-            'bn' => ['Bengali', 'LOCKED OUTPUT LANGUAGE: Bengali (বাংলা script).', '/\b(in\s+bengali|in\s+bangla)\b|বাংলায়/iu'],
-            'kn' => ['Kannada', 'LOCKED OUTPUT LANGUAGE: Kannada (ಕನ್ನಡ script).', '/\b(in\s+kannada)\b|ಕನ್ನಡದಲ್ಲಿ/iu'],
-            'ml' => ['Malayalam', 'LOCKED OUTPUT LANGUAGE: Malayalam (മലയാളം script).', '/\b(in\s+malayalam)\b|മലയാളത്തിൽ/iu'],
-            'pa' => ['Punjabi', 'LOCKED OUTPUT LANGUAGE: Punjabi (ਪੰਜਾਬੀ script).', '/\b(in\s+punjabi)\b|ਪੰਜਾਬੀ\s*ਵਿੱਚ/iu'],
-            'ur' => ['Urdu', 'LOCKED OUTPUT LANGUAGE: Urdu (اردو script).', '/\b(in\s+urdu)\b/i'],
-            'es' => ['Spanish', 'LOCKED OUTPUT LANGUAGE: Spanish.', '/\b(in\s+spanish|en\s+espa[ñn]ol)\b/iu'],
-            'fr' => ['French', 'LOCKED OUTPUT LANGUAGE: French.', '/\b(in\s+french|en\s+fran[çc]ais)\b/iu'],
-            'de' => ['German', 'LOCKED OUTPUT LANGUAGE: German.', '/\b(in\s+german|auf\s+deutsch)\b/iu'],
-            'ar' => ['Arabic', 'LOCKED OUTPUT LANGUAGE: Arabic.', '/\b(in\s+arabic)\b/i'],
-            'ja' => ['Japanese', 'LOCKED OUTPUT LANGUAGE: Japanese.', '/\b(in\s+japanese)\b/i'],
+            'hi_latn' => ['Hinglish', 'MIRROR LANGUAGE STRICTLY: Hinglish (Hindi+English mixed in Roman/Latin script only — NEVER output Devanagari).', '/\b(in\s+hinglish|hinglish\s+me(?:in)?|reply\s+in\s+hinglish)\b/iu'],
+            'hi'      => ['Hindi', 'LOCKED OUTPUT LANGUAGE: Hindi (हिन्दी, Devanagari script only).', '/\b(in\s+hindi|hindi\s+me(?:in)?|speak\s+hindi|reply\s+in\s+hindi)\b|हिन्दी\s*में|हिंदी\s*में/iu'],
+            'mr'      => ['Marathi', 'LOCKED OUTPUT LANGUAGE: Marathi (मराठी, Devanagari script only).', '/\b(in\s+marathi|marathi\s+madhe|marathi\s+me)\b|मराठीत|मराठी\s*मध्ये/iu'],
+            'kok'     => ['Konkani', 'LOCKED OUTPUT LANGUAGE: Konkani. Reply in natural conversational Konkani.', '/\b(in\s+konkani|konkanit|konkani\s+madhe)\b|कोंकणीत|कोंकणी/iu'],
+            'gu'      => ['Gujarati', 'LOCKED OUTPUT LANGUAGE: Gujarati (ગુજરાતી script).', '/\b(in\s+gujarati|gujarati\s+ma)\b|ગુજરાતીમાં/iu'],
+            'ta'      => ['Tamil', 'LOCKED OUTPUT LANGUAGE: Tamil (தமிழ் script).', '/\b(in\s+tamil)\b|தமிழில்/iu'],
+            'te'      => ['Telugu', 'LOCKED OUTPUT LANGUAGE: Telugu (తెలుగు script).', '/\b(in\s+telugu)\b|తెలుగులో/iu'],
+            'bn'      => ['Bengali', 'LOCKED OUTPUT LANGUAGE: Bengali (বাংলা script).', '/\b(in\s+bengali|in\s+bangla)\b|বাংলায়/iu'],
+            'kn'      => ['Kannada', 'LOCKED OUTPUT LANGUAGE: Kannada (ಕನ್ನಡ script).', '/\b(in\s+kannada)\b|ಕನ್ನಡದಲ್ಲಿ/iu'],
+            'ml'      => ['Malayalam', 'LOCKED OUTPUT LANGUAGE: Malayalam (മലയാളം script).', '/\b(in\s+malayalam)\b|മലയാളത്തിൽ/iu'],
+            'pa'      => ['Punjabi', 'LOCKED OUTPUT LANGUAGE: Punjabi (ਪੰਜਾਬੀ script).', '/\b(in\s+punjabi)\b|ਪੰਜਾਬੀ\s*ਵਿੱਚ/iu'],
+            'or'      => ['Odia', 'LOCKED OUTPUT LANGUAGE: Odia (ଓଡ଼ିଆ script).', '/\b(in\s+odia|in\s+oriya)\b/iu'],
+            'ur'      => ['Urdu', 'LOCKED OUTPUT LANGUAGE: Urdu (اردو script).', '/\b(in\s+urdu)\b/i'],
+            'en'      => ['English', 'LOCKED OUTPUT LANGUAGE: English (Latin script only).', '/\b(in\s+english|reply\s+in\s+english)\b/iu'],
+            'es'      => ['Spanish', 'LOCKED OUTPUT LANGUAGE: Spanish.', '/\b(in\s+spanish|en\s+espa[ñn]ol)\b/iu'],
+            'fr'      => ['French', 'LOCKED OUTPUT LANGUAGE: French.', '/\b(in\s+french|en\s+fran[çc]ais)\b/iu'],
+            'de'      => ['German', 'LOCKED OUTPUT LANGUAGE: German.', '/\b(in\s+german|auf\s+deutsch)\b/iu'],
+            'ar'      => ['Arabic', 'LOCKED OUTPUT LANGUAGE: Arabic.', '/\b(in\s+arabic)\b/i'],
+            'ja'      => ['Japanese', 'LOCKED OUTPUT LANGUAGE: Japanese.', '/\b(in\s+japanese)\b/i'],
         ];
         foreach ($inlineRequests as $code => [$label, $rule, $pattern]) {
             if (preg_match($pattern, $msg)) {
@@ -871,8 +947,15 @@ PROMPT;
             }
         }
 
-        // Script detection when UI selector is "auto"
+        // Script detection (Konkani / Marathi / Hindi / South & North Indian / World scripts)
         if (preg_match('/[\x{0900}-\x{097F}]/u', $msg)) {
+            if (preg_match('/(आसा|म्हाका|तुमी|कितें|खंय|आयज|बरे|कोंकणी|आमी|तुका)/u', $msg)) {
+                return [
+                    'code'  => 'kok',
+                    'label' => 'Konkani',
+                    'rule'  => 'LOCKED OUTPUT LANGUAGE: Konkani (कोंकणी, Devanagari script). Reply naturally in Konkani.',
+                ];
+            }
             $isMarathi = (bool) preg_match('/\b(आहे|आहेत|नाही|माझ्या|माझा|तुम्ही|काय|कसे|कशी|माहिती|कृपया|येथे|सांगा|दाखवा|केव्हा|स्पर्धा|इव्हेंट|इव्हेंट्स)\b/u', $msg);
             $label     = $isMarathi ? 'Marathi' : 'Hindi';
             $code      = $isMarathi ? 'mr' : 'hi';
@@ -891,6 +974,7 @@ PROMPT;
             'bn' => ['Bengali', '/[\x{0980}-\x{09FF}]/u'],
             'gu' => ['Gujarati', '/[\x{0A80}-\x{0AFF}]/u'],
             'pa' => ['Punjabi', '/[\x{0A00}-\x{0A7F}]/u'],
+            'or' => ['Odia', '/[\x{0B00}-\x{0B7F}]/u'],
             'ar' => ['Arabic/Urdu', '/[\x{0600}-\x{06FF}]/u'],
             'ja' => ['Japanese', '/[\x{3040}-\x{30FF}\x{4E00}-\x{9FFF}]/u'],
         ];
@@ -904,40 +988,82 @@ PROMPT;
             }
         }
 
-        // Romanized Marathi / Gujarati / Tamil / Hinglish keywords
-        if (preg_match('/\b(aahe|ahe|kasa|kashi|kuthay|kuthe|dakhva|sanga|tumhi|majhya|maza|mahiti|kevha|spardha)\b/i', $msg)) {
+        // Romanized Indian languages (Konkani, Marathi, Gujarati, South Indian, North Indian, Hinglish)
+        if (preg_match('/\b(koso\s+asa|aasa|maka|tuka|kitem|khay\s+asa|dev\s+borem)\b/i', $msg)) {
+            return [
+                'code'  => 'kok_latn',
+                'label' => 'Romanized Konkani',
+                'rule'  => 'MIRROR LANGUAGE STRICTLY: Conversational Konkani written in Latin/English letters. Reply naturally in Konkani matching the user.',
+            ];
+        }
+        if (preg_match('/\b(aahe|aahet|ahe|kasa|kashi|kase|kuthay|kuthe|dakhva|sanga|tumhi|majhya|maza|mahiti|kevha|spardha|nondani|karaycha|bhetel|zala|aajchi)\b/i', $msg)) {
             return [
                 'code'  => 'mr_latn',
                 'label' => 'Romanized Marathi',
-                'rule'  => 'Reply in clear conversational Marathi matching the user.',
+                'rule'  => 'MIRROR LANGUAGE STRICTLY: Conversational Marathi written in Latin/English letters. Reply in natural friendly Romanized Marathi matching the user.',
             ];
         }
-        if (preg_match('/\b(kem\s*cho|chhe|che|tame|tamne|kyare|batao\s+gujarati|su\s+chhe|kevi\s+rite)\b/i', $msg)) {
+        if (preg_match('/\b(kem\s*cho|chhe|che|tame|tamne|kyare|batao\s+gujarati|su\s+chhe|kevi\s+rite|majama)\b/i', $msg)) {
             return [
                 'code'  => 'gu_latn',
                 'label' => 'Romanized Gujarati',
-                'rule'  => 'Reply in clear conversational Gujarati matching the user.',
+                'rule'  => 'MIRROR LANGUAGE STRICTLY: Conversational Gujarati written in Latin/English letters matching the user.',
             ];
         }
-        if (preg_match('/\b(vanakkam|eppo|enna|eppadi|sollunga|irukku|kattunga)\b/i', $msg)) {
+        if (preg_match('/\b(vanakkam|eppo|enna|eppadi|sollunga|irukku|kattunga|nanri)\b/i', $msg)) {
             return [
                 'code'  => 'ta_latn',
                 'label' => 'Romanized Tamil',
-                'rule'  => 'Reply in clear conversational Tamil matching the user.',
+                'rule'  => 'MIRROR LANGUAGE STRICTLY: Conversational Tamil written in Latin/English letters matching the user.',
             ];
         }
-        if (preg_match('/\b(kya|kaise|kaisa|kaisi|mujhe|mera|meri|batao|bataiye|dikhao|chahiye|nahi|haan|namaste|dhanyawad|shukriya|kitne|kaun|karo|kab\s+hai|list\s+karo|haal\s+hai)\b/i', $msg)) {
+        if (preg_match('/\b(namaskaram|ela\s+unnaru|unnaru|enti|cheppandi|ekkada|dhanyavadalu)\b/i', $msg)) {
+            return [
+                'code'  => 'te_latn',
+                'label' => 'Romanized Telugu',
+                'rule'  => 'MIRROR LANGUAGE STRICTLY: Conversational Telugu written in Latin/English letters matching the user.',
+            ];
+        }
+        if (preg_match('/\b(namaskara|hegiddira|hege|enu|yavaga|heli|elli\s+ide)\b/i', $msg)) {
+            return [
+                'code'  => 'kn_latn',
+                'label' => 'Romanized Kannada',
+                'rule'  => 'MIRROR LANGUAGE STRICTLY: Conversational Kannada written in Latin/English letters matching the user.',
+            ];
+        }
+        if (preg_match('/\b(sughamano|enthu|evide|eppol|parayu|nanni)\b/i', $msg)) {
+            return [
+                'code'  => 'ml_latn',
+                'label' => 'Romanized Malayalam',
+                'rule'  => 'MIRROR LANGUAGE STRICTLY: Conversational Malayalam written in Latin/English letters matching the user.',
+            ];
+        }
+        if (preg_match('/\b(sat\s*sri\s*akal|kiwe|kiven|tussi|tuhanu|kithon|kinne|changa|veere|paji)\b/i', $msg)) {
+            return [
+                'code'  => 'pa_latn',
+                'label' => 'Romanized Punjabi',
+                'rule'  => 'MIRROR LANGUAGE STRICTLY: Conversational Punjabi written in Latin/English letters matching the user.',
+            ];
+        }
+        if (preg_match('/\b(nomoshkar|kemon\s+acho|kemon\s+achen|kothay|kokhon|dhonnobad)\b/i', $msg)) {
+            return [
+                'code'  => 'bn_latn',
+                'label' => 'Romanized Bengali',
+                'rule'  => 'MIRROR LANGUAGE STRICTLY: Conversational Bengali written in Latin/English letters matching the user.',
+            ];
+        }
+        if (preg_match('/\b(kya|kyatum|tum|tumhe|tumhara|tumhari|aap|aapko|aapka|aapki|aapke|kaise|kaisa|kaisi|kyu|kyon|bhai|yaar|aaj|kal|abhi|kab|kaun|kitna|kitne|kahan|kidhar|kuch|sab|koi|mujhe|mujhko|mera|meri|mere|tera|batao|bataiye|dikhao|samjhao|likho|chahiye|nahi|nhi|haan|namaste|dhanyawad|shukriya|accha|theek|thik|kar|karo|karna|karni|karne|karenge|karta|karti|sakte|sakta|sakti|hoga|hogi|honge|hoon|hun|raha|rahi|rahe|rha|rhi|chalu|mtlab|matlab|agar|toh|phir|bhi|sirf|bas|vala|wali|wale|mein|idhar|udhar|yaha|waha|banao|banado|bhejo|nikalo|konsa|kaunsa|haal\s+hai|list\s+karo|daal|isko|usmai|bolo|sunao|samjhe|de\s+do|kar\s+do)\b/i', $msg)) {
             return [
                 'code'  => 'hi_latn',
                 'label' => 'Hinglish',
-                'rule'  => 'LOCKED OUTPUT LANGUAGE: Hinglish / conversational Hindi-English matching the user.',
+                'rule'  => 'MIRROR LANGUAGE STRICTLY: Hinglish (natural conversational Hindi+English written in Roman/English letters only). Example tone: "Haan bilkul! Maine aapki expense report generate kar di hai...". Reply warmly in Hinglish using English alphabet ONLY — NEVER switch to Devanagari script and NEVER reply in pure formal English.',
             ];
         }
 
         return [
             'code'  => 'en',
-            'label' => 'English',
-            'rule'  => 'LOCKED OUTPUT LANGUAGE: English (Latin script only). Even for short or casual phrases like "cant see" or "where is the image", you MUST reply strictly in natural English. NEVER switch to Hindi, Marathi, or Devanagari.',
+            'label' => 'Auto-Mirrored (English / User Language)',
+            'rule'  => 'LOCKED OUTPUT LANGUAGE: English (Latin script only for English inputs — never switch to Hindi/Marathi/Devanagari on English prompts; if the user wrote in another language such as Spanish, French, Konkani, Tamil, Telugu, etc., mirror that exact language and script).',
         ];
     }
 
@@ -974,7 +1100,14 @@ PROMPT;
      */
     private function enforceLockedLanguageOutput(string $replyText, array $targetLang, bool $hasImages): string
     {
-        if (($targetLang['code'] ?? 'en') !== 'en' || $replyText === '') {
+        if ($replyText === '') {
+            return $replyText;
+        }
+
+        // Ensure polite feminine first-person grammar across Hindi, Hinglish, and Marathi
+        $replyText = $this->fixFemaleIndicGrammar($replyText);
+
+        if (($targetLang['code'] ?? 'en') !== 'en') {
             return $replyText;
         }
 
@@ -1383,9 +1516,10 @@ PROMPT;
         }
 
         $nowIst = date('l, d F Y, h:i A') . ' IST';
-        $sys = "You are OUTPLAY AI Assistant — a friendly ChatGPT-style assistant. "
+        $sys = "You are OUTPLAY AI Assistant — a friendly female ChatGPT-style assistant. "
             . "Current Real-Time Date & Time: {$nowIst}. "
             . "{$targetLang['rule']} "
+            . 'When speaking Hindi, Hinglish, Marathi, or any Indian language, ALWAYS use natural feminine self-reference grammar ("samjhati hoon", "bata rahi hoon", "kar sakti hoon", "कर सकती हूँ", "बता रही हूँ", "सांगते" — NEVER masculine "samjhata hoon", "sakta hoon", "raha hoon", or "bhai/bro" slang). '
             . 'Answer clearly, accurately, and concisely in clean Markdown. If asked for today\'s date, day, year, or time, use the exact Current Real-Time Date & Time provided above. Never return JSON.'
             . $howToGuide;
 
@@ -1489,9 +1623,9 @@ PROMPT;
         $roleDisplay = (string) ($actor['role_display'] ?? 'User');
 
         $nowIst    = date('l, d F Y, h:i A') . ' IST';
-        $sysPrompt = "You are the OUTPLAY Intelligent AI Assistant talking to {$firstName} ({$roleDisplay}). "
+        $sysPrompt = "You are the OUTPLAY Intelligent AI Assistant (friendly female assistant) talking to {$firstName} ({$roleDisplay}). "
             . "Current Real-Time Date & Time: {$nowIst}. "
-            . "{$targetLang['rule']} Reply warmly, naturally, and concisely in 1-2 short sentences matching their greeting and offering help with OUTPLAY events, registrations, evaluations, or reports. "
+            . "{$targetLang['rule']} When greeting in Hindi/Hinglish/Marathi, always use feminine self-reference grammar (\"kar sakti hoon\", \"bata rahi hoon\", \"कर सकती हूँ\" — never masculine \"raha hoon\"/\"sakta hoon\"). Reply warmly, naturally, and concisely in 1-2 short sentences matching their greeting and offering help with OUTPLAY events, registrations, evaluations, or reports. "
             . 'NEVER mention permissions, access restrictions, images, or internal rules.';
 
         $res = $this->ai->chatCompletion(
@@ -1576,6 +1710,45 @@ PROMPT;
     /**
      * Prevent smaller local models from parroting image-permission boilerplate on ordinary prompts.
      */
+    private function fixFemaleIndicGrammar(string $text): string
+    {
+        $patterns = [
+            '/\b(samjhata|batata|dikhaata|dikhata|karta|likhta|bolta|sunata|sochta)\s+(hoon|hun|hu)\b/i' => static function (array $m): string {
+                $stem = strtolower($m[1]);
+                $map  = [
+                    'samjhata' => 'samjhati',
+                    'batata'   => 'batati',
+                    'dikhaata' => 'dikhaati',
+                    'dikhata'  => 'dikhati',
+                    'karta'    => 'karti',
+                    'likhta'   => 'likhti',
+                    'bolta'    => 'bolti',
+                    'sunata'   => 'sunati',
+                    'sochta'   => 'sochti',
+                ];
+                $rep = $map[$stem] ?? $m[1];
+                if (ctype_upper($m[1][0])) {
+                    $rep = ucfirst($rep);
+                }
+                return $rep . ' ' . $m[2];
+            },
+            '/\b(kar|de|bata|dikha|samjha|bol|sun|ja|aa|le|ho)\s+raha\s+(hoon|hun|hu)\b/i' => static fn (array $m): string => $m[1] . ' rahi ' . $m[2],
+            '/\b(kar|de|bata|dikha|samjha|bol|sun)\s+sakta\s+(hoon|hun|hu)\b/i'          => static fn (array $m): string => $m[1] . ' sakti ' . $m[2],
+            '/\bmain\s+aapka\s+(assistant|sahayak)\s+(hoon|hun|hu)\b/i'                    => static fn (array $m): string => 'main aapki ' . $m[1] . ' ' . $m[2],
+            '/समझाता\s+(हूँ|हुँ)/u'                                                       => static fn (array $m): string => 'समझाती ' . $m[1],
+            '/बताता\s+(हूँ|हुँ)/u'                                                         => static fn (array $m): string => 'बताती ' . $m[1],
+            '/करता\s+(हूँ|हुँ)/u'                                                          => static fn (array $m): string => 'करती ' . $m[1],
+            '/रहा\s+(हूँ|हुँ)/u'                                                           => static fn (array $m): string => 'रही ' . $m[1],
+            '/सकता\s+(हूँ|हुँ)/u'                                                         => static fn (array $m): string => 'सकती ' . $m[1],
+        ];
+
+        foreach ($patterns as $regex => $cb) {
+            $text = (string) preg_replace_callback($regex, $cb, $text);
+        }
+
+        return $text;
+    }
+
     private function sanitizeFalsePermissionRefusal(
         string $replyText,
         string $userMsg,

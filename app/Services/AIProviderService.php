@@ -469,10 +469,10 @@ class AIProviderService
                 'generationConfig' => $useMinimalThinking ? $genConfigMinimal : $genConfig,
             ];
 
-            $res = $this->httpPostJson($url, $payload, []);
+            $res = $this->httpPostJson($url, $payload, [], 8);
             if (empty($res['ok']) && $useMinimalThinking && (int) ($res['http_status'] ?? 0) === 400) {
                 $payload['generationConfig'] = $genConfig;
-                $res = $this->httpPostJson($url, $payload, []);
+                $res = $this->httpPostJson($url, $payload, [], 8);
             }
             $lastRes = $res;
 
@@ -597,7 +597,7 @@ class AIProviderService
         }
 
         $headers = array_merge(['Content-Type: application/json', 'Accept: application/json'], $extraHeaders);
-        $timeout = $timeoutOverride ?? min(12, $this->timeoutSeconds);
+        $timeout = $timeoutOverride ?? max(20, $this->timeoutSeconds);
 
         if ($this->httpTransport !== null) {
             $transportResult = ($this->httpTransport)($url, $encoded, $headers, $timeout);
@@ -928,7 +928,7 @@ class AIProviderService
             ];
             $res = $this->httpPostJson($url, $payload, [
                 'Authorization: Bearer ' . $this->openaiKey,
-            ]);
+            ], 8);
             if (! empty($res['ok'])) {
                 $decoded = is_array($res['json'] ?? null) ? $res['json'] : [];
                 $b64     = $decoded['data'][0]['b64_json'] ?? '';
@@ -949,7 +949,7 @@ class AIProviderService
                 'instances'  => [['prompt' => $cleanPrompt]],
                 'parameters' => ['sampleCount' => 1, 'aspectRatio' => '16:9'],
             ];
-            $res = $this->httpPostJson($url, $payload, []);
+            $res = $this->httpPostJson($url, $payload, [], 8);
             if (! empty($res['ok'])) {
                 $decoded = is_array($res['json'] ?? null) ? $res['json'] : [];
                 $b64     = $decoded['predictions'][0]['bytesBase64Encoded'] ?? '';
@@ -966,16 +966,74 @@ class AIProviderService
         ];
     }
 
+    public function isAudioTtsAvailable(): bool
+    {
+        return $this->geminiKey !== '' || $this->openaiKey !== '';
+    }
+
     /**
-     * Synthesize natural human speech (MP3) via official OpenAI TTS (`nova` warm female voice)
-     * when `app.openaiApiKey` is configured.
+     * Synthesize natural human speech via Google Gemini Studio TTS (supports Hindi, English,
+     * Marathi, Konkani, Tamil, Telugu, Kannada, Malayalam, Bengali, Gujarati, Punjabi, etc.)
+     * or OpenAI TTS (`nova` warm female voice).
      *
      * @return array{ok: bool, audio_base64?: string, mime?: string}
      */
     public function synthesizeSpeech(string $text): array
     {
         $clean = trim(mb_substr($text, 0, 1200));
-        if ($clean === '' || $this->openaiKey === '') {
+        if ($clean === '' || ($this->geminiKey === '' && $this->openaiKey === '') || $this->httpTransport !== null) {
+            return ['ok' => false];
+        }
+
+        if ($this->geminiKey !== '') {
+            $payload = [
+                'contents'         => [['parts' => [['text' => $clean]]]],
+                'generationConfig' => [
+                    'temperature'        => 0.0,
+                    'responseModalities' => ['AUDIO'],
+                    'speechConfig'       => [
+                        'voiceConfig' => [
+                            'prebuiltVoiceConfig' => ['voiceName' => 'Vindemiatrix'],
+                        ],
+                    ],
+                ],
+            ];
+
+            // Lock strictly ONE single model (`gemini-3.1-flash-tts-preview`) & ONE voice (`Vindemiatrix`) with temperature=0.0 so voice never drifts or switches models
+            foreach (['gemini-3.1-flash-tts-preview'] as $ttsModel) {
+                $url = 'https://generativelanguage.googleapis.com/v1beta/models/'
+                    . rawurlencode($ttsModel)
+                    . ':generateContent?key=' . urlencode($this->geminiKey);
+
+                $res = $this->httpPostJson($url, $payload, [], 20);
+                if (! empty($res['ok'])) {
+                    $inline = $res['json']['candidates'][0]['content']['parts'][0]['inlineData'] ?? [];
+                    $b64    = (string) ($inline['data'] ?? '');
+                    $mime   = strtolower((string) ($inline['mimeType'] ?? 'audio/wav'));
+                    if ($b64 !== '') {
+                        if (str_contains($mime, 'l16') || str_contains($mime, 'pcm')) {
+                            $rate = 24000;
+                            if (preg_match('/rate=(\d+)/', $mime, $rm)) {
+                                $rate = max(8000, (int) $rm[1]);
+                            }
+                            return [
+                                'ok'           => true,
+                                'audio_base64' => $this->pcm16ToWavBase64($b64, $rate),
+                                'mime'         => 'audio/wav',
+                            ];
+                        }
+
+                        return [
+                            'ok'           => true,
+                            'audio_base64' => $b64,
+                            'mime'         => $mime !== '' ? $mime : 'audio/wav',
+                        ];
+                    }
+                }
+            }
+        }
+
+        if ($this->openaiKey === '' || ! function_exists('curl_init')) {
             return ['ok' => false];
         }
 
@@ -987,14 +1045,6 @@ class AIProviderService
             'speed'           => 0.96,
             'response_format' => 'mp3',
         ];
-
-        if ($this->httpTransport !== null) {
-            return ['ok' => false];
-        }
-
-        if (! function_exists('curl_init')) {
-            return ['ok' => false];
-        }
 
         $ch = curl_init($url);
         curl_setopt_array($ch, [
@@ -1020,5 +1070,23 @@ class AIProviderService
         }
 
         return ['ok' => false];
+    }
+
+    private function pcm16ToWavBase64(string $pcmBase64, int $sampleRate = 24000): string
+    {
+        $pcm = base64_decode($pcmBase64, true);
+        if ($pcm === false) {
+            return $pcmBase64;
+        }
+        $dataSize = strlen($pcm);
+        $byteRate = $sampleRate * 2;
+        $header   = 'RIFF'
+            . pack('V', 36 + $dataSize)
+            . 'WAVEfmt '
+            . pack('VvvVVvv', 16, 1, 1, $sampleRate, $byteRate, 2, 16)
+            . 'data'
+            . pack('V', $dataSize);
+
+        return base64_encode($header . $pcm);
     }
 }
