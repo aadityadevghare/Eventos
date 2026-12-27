@@ -181,4 +181,69 @@ class PlatformSecurityAndWorkflowTest extends CIUnitTestCase
         $this->assertStringContainsString('AADITYA SANTOSH DEVGHARE', $llms->getBody());
         $this->assertStringContainsString('SONAL KAMLESH TRIPATHI', $llms->getBody());
     }
+
+    // =========================================================================
+    // SECTION 7: SUPER ADMIN PORTAL PERSISTENCE & SESSION STORAGE
+    // =========================================================================
+    public function testSuperAdminAccountPersistsAndAuthenticatesWithSessionsTable(): void
+    {
+        try {
+            $db = Database::connect('default');
+            $db->initialize();
+        } catch (\Throwable $e) {
+            $this->markTestSkipped('MySQL unavailable in test runner: ' . $e->getMessage());
+            return;
+        }
+
+        $this->assertTrue($db->tableExists('ci_sessions'), 'ci_sessions table must exist for cross-container sessions');
+
+        $role = $db->table('roles')->where('name', 'super_admin')->get()->getRowArray();
+        $this->assertNotEmpty($role);
+
+        $tmpEmail = 'tmp_super_' . time() . '@test.outplay.local';
+        $tmpUser  = 'tmp_super_' . time();
+        $now      = date('Y-m-d H:i:s');
+
+        $db->table('users')->insert([
+            'role_id'           => (int) $role['id'],
+            'name'              => 'Test Super Admin',
+            'email'             => $tmpEmail,
+            'username'          => $tmpUser,
+            'password_hash'     => password_hash('SecretPass123!', PASSWORD_BCRYPT),
+            'is_active'         => 1,
+            'email_verified_at' => $now,
+            'created_at'        => $now,
+            'updated_at'        => $now,
+        ]);
+        $tmpId = (int) $db->insertID();
+
+        try {
+            $count = $db->table('users u')
+                ->join('roles r', 'r.id = u.role_id')
+                ->where('r.name', 'super_admin')
+                ->where('u.is_active', 1)
+                ->where('u.deleted_at IS NULL', null, false)
+                ->countAllResults();
+            $this->assertGreaterThanOrEqual(1, $count);
+
+            $auth  = new \App\Services\AuthService($db);
+            $byEmail = $auth->attemptLogin($tmpEmail, 'SecretPass123!');
+            $this->assertTrue($byEmail['ok']);
+            $this->assertSame(base_url('admin/dashboard'), $byEmail['redirect']);
+
+            $auth->logout('Test cleanup logout');
+
+            $byUsername = $auth->attemptLogin($tmpUser, 'SecretPass123!');
+            $this->assertTrue($byUsername['ok']);
+            $this->assertSame(base_url('admin/dashboard'), $byUsername['redirect']);
+
+            $sessCount = $db->table('user_sessions')->where('user_id', $tmpId)->countAllResults();
+            $this->assertGreaterThanOrEqual(2, $sessCount);
+        } finally {
+            $db->table('login_logs')->where('email_or_username', $tmpEmail)->orWhere('email_or_username', $tmpUser)->delete();
+            $db->table('audit_logs')->where('user_id', $tmpId)->delete();
+            $db->table('user_sessions')->where('user_id', $tmpId)->delete();
+            $db->table('users')->where('id', $tmpId)->delete();
+        }
+    }
 }

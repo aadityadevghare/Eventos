@@ -68,9 +68,14 @@ class LoginController extends BaseController
         } catch (\Throwable $e) {
         }
 
+        $ephemeralFlag = (string) (getenv('OUTPLAY_EPHEMERAL_DB') ?: ($_ENV['OUTPLAY_EPHEMERAL_DB'] ?? $_SERVER['OUTPLAY_EPHEMERAL_DB'] ?? ''));
+
         return view('layouts/public', [
             'pageTitle'   => 'Super Admin Portal',
-            'pageContent' => view('auth/super_login', ['hasSuperAdmin' => $hasSuperAdmin]),
+            'pageContent' => view('auth/super_login', [
+                'hasSuperAdmin' => $hasSuperAdmin,
+                'isEphemeralDb' => $ephemeralFlag === '1',
+            ]),
         ]);
     }
 
@@ -96,11 +101,22 @@ class LoginController extends BaseController
             return redirect()->to(base_url('super-vault-login'))->with('error', 'Super Admin account already exists.');
         }
 
-        // Remove any unverified/incomplete super_admin draft so the owner can set their exact email/username cleanly
+        // Ensure core RBAC roles exist (handles fresh external MySQL databases seamlessly)
         $role = $this->db->table('roles')->where('name', 'super_admin')->get()->getRowArray();
-        if ($role) {
-            $this->db->table('users')->where(['role_id' => (int) $role['id'], 'is_active' => 0])->delete();
+        if (! $role) {
+            try {
+                \Config\Database::seeder()->call('CoreRBACSeeder');
+                $role = $this->db->table('roles')->where('name', 'super_admin')->get()->getRowArray();
+            } catch (\Throwable $e) {
+                log_message('error', 'CoreRBACSeeder auto-run failed: ' . $e->getMessage());
+            }
         }
+        if (! $role) {
+            return redirect()->back()->withInput()->with('error', 'System roles table is not initialized yet. Please verify database connection and migrations.');
+        }
+
+        // Remove any unverified/incomplete super_admin draft so the owner can set their exact email/username cleanly
+        $this->db->table('users')->where(['role_id' => (int) $role['id'], 'is_active' => 0])->delete();
 
         $rules = [
             'name'             => 'required|min_length[2]|max_length[150]',
@@ -132,8 +148,14 @@ class LoginController extends BaseController
             'updated_at'        => $now,
         ]);
         $adminId = (int) $this->db->insertID();
-        $this->db->table('user_roles')->insert(['user_id' => $adminId, 'role_id' => (int) $role['id'], 'created_at' => $now]);
+        if ($adminId > 0) {
+            $this->db->table('user_roles')->insert(['user_id' => $adminId, 'role_id' => (int) $role['id'], 'created_at' => $now]);
+        }
         $this->db->transComplete();
+
+        if ($this->db->transStatus() === false || $adminId <= 0) {
+            return redirect()->back()->withInput()->with('error', 'Could not save the Super Admin account to the database. Please try again.');
+        }
 
         $user = $this->db->table('users u')
             ->select('u.*, r.name AS role_name, r.display_name AS role_display_name')
@@ -141,6 +163,10 @@ class LoginController extends BaseController
             ->where('u.id', $adminId)
             ->get()
             ->getRowArray();
+
+        if (! $user) {
+            return redirect()->back()->withInput()->with('error', 'Super Admin record could not be loaded after creation.');
+        }
 
         $auth = new AuthService($this->db);
         $auth->establishSession($user);

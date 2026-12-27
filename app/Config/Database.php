@@ -199,6 +199,22 @@ class Database extends Config
         // we don't overwrite live data on accident.
         if (ENVIRONMENT === 'testing') {
             $this->defaultGroup = 'tests';
+            return;
+        }
+
+        // Enable TLS/SSL automatically for external managed MySQL hosts (e.g. TiDB Cloud, Aiven, PlanetScale)
+        $sslMode = strtolower(trim((string) env('MYSQL_SSL', env('DB_SSL', ''))));
+        $host    = strtolower(trim((string) ($this->default['hostname'] ?? '127.0.0.1')));
+        $isLocal = in_array($host, ['127.0.0.1', 'localhost', '::1', ''], true);
+
+        if (in_array($sslMode, ['1', 'true', 'yes', 'required'], true) || ($sslMode === '' && ! $isLocal)) {
+            $caPath    = '/etc/ssl/certs/ca-certificates.crt';
+            $sslVerify = strtolower(trim((string) env('MYSQL_SSL_VERIFY', 'true')));
+            $verify    = ! in_array($sslVerify, ['0', 'false', 'no'], true);
+
+            $this->default['encrypt'] = is_file($caPath)
+                ? ['ssl_ca' => $caPath, 'ssl_verify' => $verify]
+                : ['ssl_capath' => '/etc/ssl/certs', 'ssl_verify' => false];
         }
     }
 }

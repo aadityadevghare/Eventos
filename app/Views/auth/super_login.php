@@ -12,6 +12,12 @@
                     </div>
                 </div>
 
+                <?php if (! empty($isEphemeralDb)): ?>
+                    <div class="alert alert-danger small text-dark mt-3 mb-2">
+                        <strong>Temporary Vercel Storage Active:</strong> No persistent MySQL database is connected to this Vercel deployment yet. Accounts saved here will reset when the serverless container restarts or redeploys. Connect <strong>TiDB Cloud</strong> (Vercel Marketplace) or add <code>MYSQL_HOST</code>, <code>MYSQL_PORT</code>, <code>MYSQL_DATABASE</code>, <code>MYSQL_USER</code>, and <code>MYSQL_PASSWORD</code> in Vercel Environment Variables to save logins permanently.
+                    </div>
+                <?php endif; ?>
+
                 <?php if (! $hasSuperAdmin): ?>
                     <div class="alert alert-warning small text-dark mt-3">
                         <strong>Initial Super Admin Setup:</strong> No Super Admin exists yet. Create your master Super Admin login below.
