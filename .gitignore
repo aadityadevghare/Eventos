@@ -125,6 +125,10 @@ vendor/
 !/public/uploads/banners/.gitkeep
 /public/uploads/templates/*
 !/public/uploads/templates/.gitkeep
+/uploads/reports/*
+!/uploads/reports/.gitkeep
+/public/uploads/reports/*
+!/public/uploads/reports/.gitkeep
 /public/null/
 /null/
 

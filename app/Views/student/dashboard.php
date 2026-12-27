@@ -7,8 +7,37 @@
     </div>
     <div class="d-flex flex-wrap gap-2">
         <a href="<?= base_url('student/events') ?>" class="btn btn-primary btn-sm px-3"><i class="bi bi-compass me-1"></i> Browse Events</a>
+        <a href="<?= base_url('student/teams') ?>" class="btn btn-outline-primary btn-sm px-3"><i class="bi bi-people me-1"></i> Teams &amp; KYC</a>
+        <a href="<?= base_url('student/submissions') ?>" class="btn btn-outline-primary btn-sm px-3"><i class="bi bi-cloud-arrow-up me-1"></i> Submit Project</a>
         <a href="<?= base_url('student/passes') ?>" class="btn btn-outline-primary btn-sm px-3"><i class="bi bi-qr-code me-1"></i> Event Passes</a>
         <a href="<?= base_url('student/certificates') ?>" class="btn btn-outline-primary btn-sm px-3"><i class="bi bi-award me-1"></i> Certificates</a>
+    </div>
+</div>
+
+<!-- Competition Journey Stepper -->
+<?php
+$hasReg  = count($registrations) > 0;
+$hasApp  = count(array_filter($registrations, static fn ($r) => $r['approval_status'] === 'approved')) > 0;
+$hasSub  = count($submissions) > 0;
+$hasPass = count($passes) > 0;
+$hasCert = count($certificates) > 0;
+?>
+<div class="ds-card p-3 mb-4">
+    <div class="row g-2 small text-center">
+        <?php foreach ([
+            ['1. Register Event', $hasReg, 'student/events'],
+            ['2. KYC & Gate Pass', $hasApp || $hasPass, 'student/teams'],
+            ['3. Submit Project', $hasSub, 'student/submissions'],
+            ['4. Marks & Results', $hasSub, 'student/results'],
+            ['5. Certificates', $hasCert, 'student/certificates'],
+        ] as [$lbl, $done, $href]): ?>
+            <div class="col-6 col-md">
+                <a href="<?= base_url($href) ?>" class="d-block text-decoration-none p-2 rounded-3 border h-100 <?= $done ? 'bg-success-subtle border-success text-success-emphasis' : 'bg-light text-muted' ?>">
+                    <i class="bi <?= $done ? 'bi-check-circle-fill text-success' : 'bi-circle text-secondary' ?> me-1"></i>
+                    <strong class="text-dark"><?= esc($lbl) ?></strong>
+                </a>
+            </div>
+        <?php endforeach; ?>
     </div>
 </div>
 

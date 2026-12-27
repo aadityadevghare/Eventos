@@ -120,8 +120,11 @@ class EventController extends BaseController
             'description'           => trim((string) $this->request->getPost('description')),
             'banner_path'           => $bannerPath,
             'event_type'            => (string) ($this->request->getPost('event_type') ?: 'hackathon'),
+            'custom_event_label'    => trim((string) $this->request->getPost('custom_event_label')) ?: null,
+            'delivery_mode'         => in_array((string) $this->request->getPost('delivery_mode'), ['offline', 'online', 'hybrid'], true) ? (string) $this->request->getPost('delivery_mode') : 'offline',
             'organizing_department' => trim((string) $this->request->getPost('organizing_department')),
             'venue'                 => trim((string) $this->request->getPost('venue')),
+            'online_meeting_url'    => trim((string) $this->request->getPost('online_meeting_url')) ?: null,
             'start_date'            => $startDate,
             'end_date'              => $endDate,
             'registration_start'    => date('Y-m-d H:i:s', strtotime((string) $this->request->getPost('registration_start'))),
@@ -205,9 +208,12 @@ class EventController extends BaseController
             'title'                 => trim((string) $this->request->getPost('title')),
             'description'           => trim((string) $this->request->getPost('description')),
             'banner_path'           => $bannerPath,
-            'event_type'            => (string) $this->request->getPost('event_type'),
+            'event_type'            => (string) ($this->request->getPost('event_type') ?: 'hackathon'),
+            'custom_event_label'    => trim((string) $this->request->getPost('custom_event_label')) ?: null,
+            'delivery_mode'         => in_array((string) $this->request->getPost('delivery_mode'), ['offline', 'online', 'hybrid'], true) ? (string) $this->request->getPost('delivery_mode') : 'offline',
             'organizing_department' => trim((string) $this->request->getPost('organizing_department')),
             'venue'                 => trim((string) $this->request->getPost('venue')),
+            'online_meeting_url'    => trim((string) $this->request->getPost('online_meeting_url')) ?: null,
             'start_date'            => date('Y-m-d H:i:s', strtotime((string) $this->request->getPost('start_date'))),
             'end_date'              => date('Y-m-d H:i:s', strtotime((string) $this->request->getPost('end_date'))),
             'registration_start'    => date('Y-m-d H:i:s', strtotime((string) $this->request->getPost('registration_start'))),
@@ -269,7 +275,8 @@ class EventController extends BaseController
         }
         $this->eventModel->update($id, ['status' => $status, 'updated_at' => date('Y-m-d H:i:s')]);
         $this->audit->log('event.status', 'events', "Changed event {$id} status to {$status}", 'events', $id);
-        return redirect()->to(base_url('teacher/events/manage/' . $id))->with('success', 'Event status updated to ' . ucwords(str_replace('_', ' ', $status)) . '.');
+        return redirect()->to($this->safeRedirectUrl(base_url('teacher/events/manage/' . $id)))
+            ->with('success', 'Event status updated to ' . ucwords(str_replace('_', ' ', $status)) . '.');
     }
 
     public function delete(int $id)

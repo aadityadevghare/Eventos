@@ -140,6 +140,16 @@ class TeamController extends BaseController
         $this->kycDocumentModel->submitKycDocument($registrationId, $existing, $payload, $now);
         $this->audit->log('kyc.submit', 'registrations', 'Submitted KYC document for registration #' . $registrationId, 'registrations', $registrationId);
 
+        $oversightIds = $this->userModel->getEventOversightRecipients((int) $reg['event_id']);
+        $this->notifier->sendBulk(
+            $oversightIds,
+            'New KYC Submitted for Review',
+            'Registration ' . $reg['registration_code'] . ' uploaded a College ID card and is ready for approval.',
+            'registration',
+            (int) $reg['event_id'],
+            '/teacher/workflow?event_id=' . (int) $reg['event_id']
+        );
+
         return redirect()->to(base_url('student/teams'))->with('success', 'KYC document uploaded and queued for verification.');
     }
 }

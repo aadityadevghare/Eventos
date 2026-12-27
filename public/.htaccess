@@ -11,6 +11,10 @@ Options -Indexes
 	Options +FollowSymlinks
 	RewriteEngine On
 
+	# Block hidden dotfiles and source/backup artifacts
+	RewriteRule (^\.|/\.(?!well-known)) - [F,L]
+	RewriteRule ^.*\.(sql|log|bak|env|sh|dist)$ - [F,L]
+
 	# If you installed CodeIgniter in a subfolder, you will need to
 	# change the following line to match the subfolder you need.
 	# http://httpd.apache.org/docs/current/mod/mod_rewrite.html#rewritebase
@@ -55,6 +59,7 @@ ServerSignature Off
 # Disable server signature end
 
 <IfModule mod_headers.c>
+	Header always unset X-Powered-By
 	Header always set X-Content-Type-Options "nosniff"
 	Header always set X-Frame-Options "SAMEORIGIN"
 	Header always set Referrer-Policy "strict-origin-when-cross-origin"

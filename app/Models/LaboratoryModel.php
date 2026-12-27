@@ -143,6 +143,11 @@ class LaboratoryModel extends Model
         foreach ($this->db->table('event_permissions')->where(['event_id' => $eventId, 'is_active' => 1])->get()->getResultArray() as $ep) {
             $coreIds[] = (int) $ep['user_id'];
         }
+        if ($this->db->tableExists('core_members')) {
+            foreach ($this->db->table('core_members')->where(['event_id' => $eventId, 'is_active' => 1])->where('user_id IS NOT NULL', null, false)->get()->getResultArray() as $cm) {
+                $coreIds[] = (int) $cm['user_id'];
+            }
+        }
         if ($includeAllStaff) {
             $staffRows = $this->db->table('users u')
                 ->select('u.id')
@@ -161,10 +166,15 @@ class LaboratoryModel extends Model
 
     public function getEventJudgeUserIds(int $eventId): array
     {
-        return array_values(array_unique(array_map('intval', array_column(
+        $assigned = array_map('intval', array_column(
             $this->db->table('judge_assignments')->select('judge_user_id')->where('event_id', $eventId)->get()->getResultArray(),
             'judge_user_id'
-        ))));
+        ));
+        $profiled = array_map('intval', array_column(
+            $this->db->table('judge_profiles')->select('user_id')->where('event_id', $eventId)->get()->getResultArray(),
+            'user_id'
+        ));
+        return array_values(array_unique(array_merge($assigned, $profiled)));
     }
 
     public function getParticipantsForAllocation(int $eventId, bool $includePending): array

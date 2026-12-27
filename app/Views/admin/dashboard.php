@@ -1,14 +1,54 @@
 <?php $_dashUser = $currentUser ?? current_user(); ?>
 <div class="ds-welcome-banner">
     <div>
-        <span class="ds-welcome-kicker"><i class="bi bi-shield-lock"></i> <?= esc($_dashUser['role_display'] ?? 'Super Admin') ?> Workspace</span>
+        <span class="ds-welcome-kicker"><i class="bi bi-shield-lock"></i> <?= esc($_dashUser['role_display'] ?? 'Super Admin') ?> Workspace — Unrestricted Access</span>
         <h2 class="ds-welcome-title">Welcome back, <?= esc($_dashUser['name'] ?? 'Administrator') ?></h2>
-        <p class="ds-welcome-sub">Monitor institutions, platform governance, live events, certificates, and audit activity from one command center.</p>
+        <p class="ds-welcome-sub">Full access to Core Committee planning, Live Online Meet rooms, Custom College Reports, Events, Judging, Labs, Certificates & Governance.</p>
     </div>
     <div class="d-flex flex-wrap gap-2">
-        <a href="<?= base_url('admin/users') ?>" class="btn btn-primary btn-sm px-3"><i class="bi bi-people-fill me-1"></i> Accounts</a>
+        <a href="<?= base_url('core') ?>" class="btn btn-primary btn-sm px-3 fw-semibold"><i class="bi bi-kanban-fill me-1"></i> Core &amp; Offline Hub</a>
+        <a href="<?= base_url('meetings') ?>" class="btn btn-danger btn-sm px-3 fw-semibold"><i class="bi bi-camera-video-fill me-1"></i> Live Online Meet</a>
+        <a href="<?= base_url('reports') ?>" class="btn btn-outline-primary btn-sm px-3"><i class="bi bi-file-earmark-richtext me-1"></i> College Reports</a>
+        <a href="<?= base_url('admin/users') ?>" class="btn btn-outline-primary btn-sm px-3"><i class="bi bi-people-fill me-1"></i> Accounts</a>
         <a href="<?= base_url('teacher/events') ?>" class="btn btn-outline-primary btn-sm px-3"><i class="bi bi-calendar-event me-1"></i> Events</a>
-        <a href="<?= base_url('chatbot/manage') ?>" class="btn btn-outline-primary btn-sm px-3"><i class="bi bi-stars me-1"></i> AI Insights</a>
+    </div>
+</div>
+
+<!-- FULL SUPER ADMIN COMMAND CENTER (EVERY SECTION VISIBLE) -->
+<div class="ds-card p-4 mb-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <h5 class="fw-bold mb-0"><i class="bi bi-grid-fill text-primary me-2"></i>All Platform Modules (Full Super Admin Visibility)</h5>
+        <span class="badge bg-success-subtle text-success border border-success-subtle">Nothing Restricted</span>
+    </div>
+    <div class="row g-2">
+        <?php
+        $modules = [
+            ['Core Planning & Offline Hub', 'Pre/On-Day/After tasks, Deadlines, Common works, Offline CSV', 'core', 'bi-kanban-fill', 'primary', (int) ($stats['core_tasks'] ?? 0) . ' tasks · ' . (int) ($stats['core_members'] ?? 0) . ' core'],
+            ['Online Meet Studio', 'Built-in live video/audio rooms for Core & All Participants', 'meetings', 'bi-camera-video-fill', 'danger', (int) ($stats['meetings_live'] ?? 0) . ' active rooms'],
+            ['Custom College Reports', 'Upload college example format, preview & export PDF/DOC/CSV', 'reports', 'bi-file-earmark-richtext-fill', 'info', (int) ($stats['report_fmts'] ?? 0) . ' formats'],
+            ['3D AI Lab Allocation', 'Photo structure extraction, seats, teams, judges & core zones', 'laboratories', 'bi-pc-display-horizontal', 'warning', 'Open 3D Studio'],
+            ['Events & Rounds', 'Offline, Online & Hybrid events across any event category', 'teacher/events', 'bi-calendar-event-fill', 'success', (int) $stats['events'] . ' total events'],
+            ['End-to-End Workflow', 'Manage registrations, submissions, judges & results pipeline', 'teacher/workflow', 'bi-diagram-3-fill', 'primary', 'Full Workflow'],
+            ['Rubrics & Judge Assignment', 'Anonymous judging setup, COI guard & round scoring', 'teacher/rubrics', 'bi-clipboard2-check-fill', 'secondary', 'Open Jury Panel'],
+            ['Certificates Studio', 'Custom BG upload, Justify/Font/Line-spacing, Mail & Portal send', 'certificates', 'bi-award-fill', 'success', (int) $stats['certificates'] . ' issued'],
+            ['Pass Scanner & Check-Ins', 'QR scanner & gate attendance log verification', 'passes/scanner', 'bi-qr-code-scan', 'dark', (int) $stats['passes'] . ' active passes'],
+            ['Expenses & Audit', 'Event budget bills, PDF receipts & transaction history', 'expenses', 'bi-cash-stack', 'secondary', 'Open Ledger'],
+            ['Accounts & Core Logins', 'Create users for Core, President, Judges, Staff & Students', 'admin/users', 'bi-people-fill', 'primary', (int) $stats['users'] . ' users'],
+            ['Permissions & Settings', 'Role permission matrix, individual overrides & SMTP/AI keys', 'admin/settings', 'bi-sliders', 'dark', 'Locked Super Admin'],
+        ];
+        foreach ($modules as [$mTitle, $mDesc, $mUrl, $mIcon, $mColor, $mMeta]):
+        ?>
+            <div class="col-12 col-sm-6 col-lg-3">
+                <a href="<?= base_url($mUrl) ?>" class="text-decoration-none d-block rounded-3 p-3 h-100" style="background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.10);">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="badge bg-<?= $mColor === 'warning' ? 'warning text-dark' : ($mColor === 'info' ? 'info text-dark' : $mColor) ?>"><i class="bi <?= $mIcon ?> me-1"></i>Open</span>
+                        <span class="text-muted" style="font-size:0.72rem;"><?= esc($mMeta) ?></span>
+                    </div>
+                    <div class="fw-bold text-light small mb-1"><?= esc($mTitle) ?></div>
+                    <div class="text-muted" style="font-size:0.74rem;"><?= esc($mDesc) ?></div>
+                </a>
+            </div>
+        <?php endforeach; ?>
     </div>
 </div>
 

@@ -156,12 +156,15 @@ class CoreRBACSeeder extends Seeder
         $matrix = [
             'super_admin' => array_keys($permRows),
             'college_president' => [
-                'events.view', 'events.manage_view', 'events.create', 'events.edit', 'events.status',
+                'events.view', 'events.manage_view', 'events.create', 'events.edit', 'events.status', 'events.delete',
                 'events.rounds_add', 'events.rounds_edit', 'events.rounds_delete',
                 'events.rules_add', 'events.rules_delete', 'events.topics_add', 'events.topics_generate',
                 'participants.view', 'participants.kyc_view', 'participants.approve', 'participants.reject',
-                'submissions.view', 'submissions.download', 'submissions.duplicate_scan', 'submissions.duplicate_resolve', 'submissions.repo_verify',
-                'results.view', 'results.calculate', 'results.publish',
+                'submissions.view', 'submissions.download', 'submissions.lock', 'submissions.reopen',
+                'submissions.duplicate_scan', 'submissions.duplicate_resolve', 'submissions.repo_verify',
+                'rubrics.view', 'rubrics.create', 'rubrics.criteria_add', 'rubrics.criteria_delete',
+                'judges.create', 'judges.assign', 'judges.auto_assign',
+                'results.view', 'results.calculate', 'results.reopen_eval', 'results.publish',
                 'labs.view', 'labs.create', 'labs.image_analyze', 'labs.structure_edit',
                 'labs.seat_toggle', 'labs.seat_type', 'labs.seat_rotate', 'labs.seat_move', 'labs.seat_add',
                 'labs.auto_allocate', 'labs.multi_allocate', 'labs.manual_assign', 'labs.unassign',

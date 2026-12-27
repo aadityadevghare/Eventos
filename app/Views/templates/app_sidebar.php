@@ -27,14 +27,20 @@
                 'certificates.view', 'certificates.template_view', 'certificates.design', 'certificates.preview', 'certificates.issue', 'certificates.download', 'certificates.revoke',
                 'passes.scanner_view', 'passes.scan_checkin', 'passes.checkins_view',
                 'expenses.view', 'expenses.attachment_view', 'expenses.export_pdf', 'expenses.create', 'expenses.edit', 'expenses.delete',
-                'reports.view', 'reports.export_csv', 'reports.export_pdf',
+                'reports.view', 'reports.export_csv', 'reports.export_pdf', 'reports.formats_manage',
+                'core.view', 'core.members_manage', 'core.tasks_create', 'core.tasks_update', 'core.tasks_templates', 'offline.import',
+                'meetings.view', 'meetings.create', 'meetings.join', 'meetings.moderate',
                 'chatbot.studio',
             ]);
             ?>
 
             <?php if ($role === 'super_admin'): ?>
-                <div class="ds-nav-section">Platform Control</div>
+                <div class="ds-nav-section">Live Core &amp; Meetings</div>
                 <a href="<?= base_url('admin/dashboard') ?>" class="ds-nav-link <?= $isActive('admin/dashboard') ?>"><i class="bi bi-grid-1x2-fill"></i> Dashboard</a>
+                <a href="<?= base_url('core') ?>" class="ds-nav-link <?= $isActive('core') ?>"><i class="bi bi-kanban-fill"></i> Core Planning &amp; Offline</a>
+                <a href="<?= base_url('meetings') ?>" class="ds-nav-link <?= $isActive('meetings') ?>"><i class="bi bi-camera-video-fill text-danger"></i> Online Meet Studio <span class="badge bg-danger ms-auto">LIVE</span></a>
+                <a href="<?= base_url('reports') ?>" class="ds-nav-link <?= $isActive('reports') ?>"><i class="bi bi-file-earmark-richtext"></i> Reports &amp; Formats</a>
+                <div class="ds-nav-section">Platform Control</div>
                 <a href="<?= base_url('admin/users') ?>" class="ds-nav-link <?= $isActive('admin/users') ?>"><i class="bi bi-people-fill"></i> User & Role Accounts</a>
                 <a href="<?= base_url('admin/colleges') ?>" class="ds-nav-link <?= $isActive('admin/colleges') ?>"><i class="bi bi-building-fill"></i> Colleges</a>
                 <a href="<?= base_url('admin/expense-categories') ?>" class="ds-nav-link <?= $isActive('admin/expense-categories') ?>"><i class="bi bi-tags-fill"></i> Expense Types</a>
@@ -53,11 +59,17 @@
                     <?php if (has_permission('evaluations.score')): ?>
                         <a href="<?= base_url('judge/evaluations') ?>" class="ds-nav-link <?= $isActive('judge/evaluations') ?>"><i class="bi bi-shield-lock-fill"></i> Blind Evaluations</a>
                     <?php endif; ?>
+                    <?php if (has_any_permission(['meetings.view', 'meetings.join'])): ?>
+                        <a href="<?= base_url('meetings') ?>" class="ds-nav-link <?= $isActive('meetings') ?>"><i class="bi bi-camera-video-fill"></i> Online Meet Studio</a>
+                    <?php endif; ?>
                 <?php elseif ($role === 'student'): ?>
                     <div class="ds-nav-section">Participant Portal</div>
                     <a href="<?= base_url('student/dashboard') ?>" class="ds-nav-link <?= $isActive('student/dashboard') ?>"><i class="bi bi-grid-1x2-fill"></i> My Dashboard</a>
                     <?php if (has_any_permission(['student.events_browse', 'student.event_register'])): ?>
                         <a href="<?= base_url('student/events') ?>" class="ds-nav-link <?= $isActive('student/events') ?>"><i class="bi bi-compass"></i> Browse & Register</a>
+                    <?php endif; ?>
+                    <?php if (has_any_permission(['meetings.view', 'meetings.join'])): ?>
+                        <a href="<?= base_url('meetings') ?>" class="ds-nav-link <?= $isActive('meetings') ?>"><i class="bi bi-camera-video-fill"></i> Online Event Meets</a>
                     <?php endif; ?>
                     <?php if (has_any_permission(['student.teams_view', 'student.teams_add_member', 'student.teams_remove_member', 'student.kyc_submit'])): ?>
                         <a href="<?= base_url('student/teams') ?>" class="ds-nav-link <?= $isActive('student/teams') ?>"><i class="bi bi-people-fill"></i> Teams & KYC</a>
@@ -100,6 +112,15 @@
 
             <?php if ($hasOpsTools): ?>
                 <div class="ds-nav-section">Operations</div>
+                <?php if ($role !== 'super_admin' && has_any_permission(['core.view', 'core.members_manage', 'core.tasks_create', 'core.tasks_update', 'offline.import'])): ?>
+                    <a href="<?= base_url('core') ?>" class="ds-nav-link <?= $isActive('core') ?>"><i class="bi bi-kanban-fill"></i> Core Planning &amp; Offline</a>
+                <?php endif; ?>
+                <?php if ($role !== 'super_admin' && has_any_permission(['meetings.view', 'meetings.create', 'meetings.join'])): ?>
+                    <a href="<?= base_url('meetings') ?>" class="ds-nav-link <?= $isActive('meetings') ?>"><i class="bi bi-camera-video-fill text-danger"></i> Online Meet Studio</a>
+                <?php endif; ?>
+                <?php if (has_any_permission(['events.view', 'events.manage_view', 'participants.view', 'submissions.view', 'rubrics.view', 'judges.assign', 'results.view', 'certificates.view'])): ?>
+                    <a href="<?= base_url('teacher/workflow') ?>" class="ds-nav-link <?= $isActive('teacher/workflow') ?>"><i class="bi bi-diagram-3-fill"></i> Event Workflow Pipeline</a>
+                <?php endif; ?>
                 <?php if (has_any_permission(['events.view', 'events.create', 'events.edit', 'events.delete'])): ?>
                     <a href="<?= base_url('teacher/events') ?>" class="ds-nav-link <?= $isActive('teacher/events') ?>"><i class="bi bi-calendar-event"></i> Events &amp; Rounds</a>
                 <?php endif; ?>

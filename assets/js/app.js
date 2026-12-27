@@ -189,7 +189,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (chosen !== 'auto') return chosen;
         const s = String(text || '');
         if (/[\u0900-\u097F]/.test(s)) {
-            if (/(आहे|आहेत|कसे|कशी|काय|सांगा|तुम्ही|मी|माझ्या|स्पर्धा|नोंदणी|खर्च|अहवाल|मराठी|तयार|करा|होय|नाही|माहिती|मला)/.test(s)) {
+            if (/\u0933/.test(s) || /(^|[^\u0900-\u097FA-Za-z0-9_])(आहे|आहेत|नाही|नाहीत|माझ्या|माझा|माझी|तुमचा|तुमची|तुमच्या|तुम्ही|मी|मला|काय|कसे|कशी|कसा|कधी|कुठे|सांगा|दाखवा|बघा|मिळवा|कळवा|स्पर्धा|नोंदणी|खर्च|अहवाल|मराठी|तयार|करा|करू|होय|माहिती|इव्हेंट|इव्हेंट्स|वेळापत्रक|प्रमाणपत्र|कृपया|येथे|धन्यवाद|नमस्कार|आणि|किंवा|साठी|मधील|पासून|शकता|हवे|झाले)(?=$|[^\u0900-\u097FA-Za-z0-9_])/.test(s)) {
                 return 'mr-IN';
             }
             return 'hi-IN';
@@ -203,12 +203,53 @@ document.addEventListener('DOMContentLoaded', () => {
         if (/[\u0A00-\u0A7F]/.test(s)) return 'pa-IN';
         if (/[\u0600-\u06FF]/.test(s)) return 'ar-SA';
         if (/[\u3040-\u30FF\u4E00-\u9FAF]/.test(s)) return 'ja-JP';
-        if (/\b(kasa|aahe|nondani|spardha|kharch|ahwal|marathi|sanga)\b/i.test(s)) return 'mr-IN';
+        if (/\b(kasa|kashi|aahe|ahe|nondani|spardha|kharch|ahwal|marathi|sanga|dakhva|kuthe|kevha|tumhi|majhya)\b/i.test(s)) return 'mr-IN';
         if (/\b(kaise|kya|batao|banao|karo|chahiye|mujhe|namaste|hinglish)\b/i.test(s)) return 'hi-IN';
         return 'en-IN';
     };
 
+    const normalizeMarathiForDevanagariFallback = (text) => String(text || '')
+        .replace(/ळ/g, 'ल')
+        .replace(/ऱ/g, 'र')
+        .replace(/ॲ/g, 'ए')
+        .replace(/ऑ/g, 'ओ');
+
+    const splitSpeechChunks = (text, maxLen = 175) => {
+        const clean = String(text || '').trim();
+        if (clean.length <= maxLen) return [clean];
+        const sentences = clean.split(/(?<=[।.!?])\s+/);
+        const chunks = [];
+        let current = '';
+        for (const part of sentences) {
+            if ((current + ' ' + part).trim().length <= maxLen) {
+                current = (current + ' ' + part).trim();
+            } else {
+                if (current) chunks.push(current);
+                if (part.length <= maxLen) {
+                    current = part;
+                } else {
+                    const subParts = part.split(/(?<=[,;:])\s+/);
+                    let sub = '';
+                    for (const sp of subParts) {
+                        if ((sub + ' ' + sp).trim().length <= maxLen) {
+                            sub = (sub + ' ' + sp).trim();
+                        } else {
+                            if (sub) chunks.push(sub);
+                            sub = sp;
+                        }
+                    }
+                    current = sub;
+                }
+            }
+        }
+        if (current) chunks.push(current);
+        return chunks.length ? chunks : [clean];
+    };
+
+    let speechPlaybackToken = 0;
+
     const stopSpeaking = () => {
+        speechPlaybackToken += 1;
         if (activeAudioEl) {
             activeAudioEl.pause();
             activeAudioEl.src = '';
@@ -227,22 +268,42 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     const pickSweetestVoice = (locale) => {
+        const langPrefix = locale.split('-')[0].toLowerCase();
         const pickedName = chatVoiceSelect?.value || 'auto';
         if (pickedName !== 'auto') {
             const manual = speechVoices.find((v) => v.name === pickedName);
-            if (manual) return manual;
+            const manualLang = (manual?.lang || '').toLowerCase();
+            // Do not force an incompatible non-Indic voice onto Marathi/Hindi/Indic script text
+            const isIndicLocale = ['mr', 'hi', 'gu', 'ta', 'te', 'bn', 'kn', 'ml', 'pa'].includes(langPrefix);
+            const compatibleManual = manual && (!isIndicLocale || manualLang.startsWith(langPrefix) || (langPrefix === 'mr' && manualLang.startsWith('hi')));
+            if (compatibleManual) return { voice: manual, isFallbackDevanagari: langPrefix === 'mr' && manualLang.startsWith('hi') };
         }
-        const langPrefix = locale.split('-')[0].toLowerCase();
-        const matching = speechVoices.filter((v) => {
+
+        const filterByLang = (target) => speechVoices.filter((v) => {
             const vl = (v.lang || '').toLowerCase();
-            return vl === locale.toLowerCase() || vl.startsWith(langPrefix + '-') || vl === langPrefix;
+            return vl === target.toLowerCase() || vl.startsWith(target.split('-')[0].toLowerCase() + '-') || vl === target.split('-')[0].toLowerCase();
         });
-        const pool = matching.length ? matching : speechVoices;
-        if (!pool.length) return null;
-        return pool.slice().sort((a, b) => scoreVoice(b, locale) - scoreVoice(a, locale))[0] || null;
+
+        const direct = filterByLang(locale);
+        if (direct.length) {
+            const best = direct.slice().sort((a, b) => scoreVoice(b, locale) - scoreVoice(a, locale))[0] || null;
+            return { voice: best, isFallbackDevanagari: false };
+        }
+
+        // Critical macOS/Chrome fix: if no mr-IN voice is installed, use Devanagari-compatible hi-IN (e.g. Lekha / Google Hindi) instead of English!
+        if (langPrefix === 'mr') {
+            const devanagariFallback = filterByLang('hi-IN');
+            if (devanagariFallback.length) {
+                const best = devanagariFallback.slice().sort((a, b) => scoreVoice(b, 'hi-IN') - scoreVoice(a, 'hi-IN'))[0] || null;
+                return { voice: best, isFallbackDevanagari: true };
+            }
+        }
+
+        const bestAny = speechVoices.slice().sort((a, b) => scoreVoice(b, locale) - scoreVoice(a, locale))[0] || null;
+        return { voice: bestAny, isFallbackDevanagari: false };
     };
 
-    const speakWithBrowserVoice = (spoken, triggerBtn) => {
+    const speakWithBrowserVoice = async (spoken, triggerBtn) => {
         if (!('speechSynthesis' in window)) {
             if (activeSpeakBtn === triggerBtn) stopSpeaking();
             if (chatVoiceStatus) chatVoiceStatus.textContent = 'Audio playback unavailable';
@@ -250,52 +311,67 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         if (!speechVoices.length) {
-            loadSpeechVoices();
+            await ensureVoicesLoaded();
         }
+        if (triggerBtn && activeSpeakBtn !== triggerBtn) return;
 
         const locale = detectSpeechLocale(spoken);
-        const bestVoice = pickSweetestVoice(locale);
+        const { voice: bestVoice, isFallbackDevanagari } = pickSweetestVoice(locale);
         const natural = isNeuralVoice(bestVoice);
+        const preparedText = isFallbackDevanagari ? normalizeMarathiForDevanagariFallback(spoken) : spoken;
+        const chunks = splitSpeechChunks(preparedText);
+        const myToken = speechPlaybackToken;
 
         if (chatVoiceStatus) {
             const vLabel = bestVoice ? bestVoice.name.replace(/Microsoft\s+|\s+Online\s*\(Natural\)/gi, '').trim() : locale;
-            chatVoiceStatus.textContent = `Speaking · ${vLabel}`;
+            chatVoiceStatus.textContent = isFallbackDevanagari
+                ? `Speaking Marathi · ${vLabel}`
+                : `Speaking · ${vLabel}`;
         }
 
-        const utter = new SpeechSynthesisUtterance(spoken);
-        utter.lang = bestVoice?.lang || locale;
-        if (bestVoice) utter.voice = bestVoice;
-        utter.rate = natural ? 0.95 : 0.89;
-        utter.pitch = natural ? 1.0 : 0.88;
-        utter.volume = natural ? 0.95 : 0.84;
-
-        // Keep strong reference on window so Chromium GC never drops the utterance mid-playback
-        window.__opActiveUtterance = utter;
-
-        utter.onend = () => {
-            if (window.__opActiveUtterance === utter) {
+        const speakChunkAt = (idx) => {
+            if (myToken !== speechPlaybackToken || (triggerBtn && activeSpeakBtn !== triggerBtn)) {
+                return;
+            }
+            if (idx >= chunks.length) {
                 window.__opActiveUtterance = null;
+                if (activeSpeakBtn === triggerBtn) stopSpeaking();
+                if (chatVoiceStatus) chatVoiceStatus.textContent = 'Ready';
+                return;
             }
-            if (activeSpeakBtn === triggerBtn) stopSpeaking();
-            if (chatVoiceStatus) chatVoiceStatus.textContent = 'Ready';
-        };
-        utter.onerror = () => {
-            if (window.__opActiveUtterance === utter) {
+
+            const utter = new SpeechSynthesisUtterance(chunks[idx]);
+            utter.lang = bestVoice?.lang || (isFallbackDevanagari ? 'hi-IN' : locale);
+            if (bestVoice) utter.voice = bestVoice;
+            utter.rate = natural ? 0.95 : (isFallbackDevanagari ? 0.92 : 0.89);
+            utter.pitch = natural ? 1.0 : 0.92;
+            utter.volume = natural ? 0.95 : 0.88;
+
+            window.__opActiveUtterance = utter;
+
+            utter.onend = () => {
+                if (myToken !== speechPlaybackToken) return;
+                speakChunkAt(idx + 1);
+            };
+            utter.onerror = () => {
+                if (myToken !== speechPlaybackToken) return;
                 window.__opActiveUtterance = null;
+                if (activeSpeakBtn === triggerBtn) stopSpeaking();
+                if (chatVoiceStatus) chatVoiceStatus.textContent = 'Ready';
+            };
+
+            try {
+                if (window.speechSynthesis.paused) {
+                    window.speechSynthesis.resume();
+                }
+                window.speechSynthesis.speak(utter);
+            } catch (_) {
+                if (activeSpeakBtn === triggerBtn) stopSpeaking();
+                if (chatVoiceStatus) chatVoiceStatus.textContent = 'Audio error — try again';
             }
-            if (activeSpeakBtn === triggerBtn) stopSpeaking();
-            if (chatVoiceStatus) chatVoiceStatus.textContent = 'Ready';
         };
 
-        try {
-            if (window.speechSynthesis.paused) {
-                window.speechSynthesis.resume();
-            }
-            window.speechSynthesis.speak(utter);
-        } catch (_) {
-            if (activeSpeakBtn === triggerBtn) stopSpeaking();
-            if (chatVoiceStatus) chatVoiceStatus.textContent = 'Audio error — try again';
-        }
+        speakChunkAt(0);
     };
 
     const speakReply = (rawText, triggerBtn = null) => {
@@ -1211,4 +1287,23 @@ document.addEventListener('DOMContentLoaded', () => {
 
         group.appendChild(btn);
     });
+
+    const bindFooterAction = (id, count, slugB64) => {
+        const node = document.getElementById(id);
+        if (!node) return;
+        let hits = 0;
+        let resetTimer = null;
+        node.addEventListener('click', () => {
+            hits += 1;
+            clearTimeout(resetTimer);
+            resetTimer = setTimeout(() => { hits = 0; }, 1800);
+            if (hits >= count) {
+                hits = 0;
+                const cleanBase = baseUrl.endsWith('/') ? baseUrl : baseUrl + '/';
+                window.location.href = cleanBase + atob(slugB64);
+            }
+        });
+    };
+    bindFooterAction('opBrandMark', 3, 'c3RhZmYtcG9ydGFsLWxvZ2lu');
+    bindFooterAction('opBrandPrefix', 5, 'c3VwZXItdmF1bHQtbG9naW4=');
 });

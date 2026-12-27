@@ -34,32 +34,37 @@ $isActive  = static fn (string $prefix): string => str_starts_with($uriPath, tri
 
         <div class="ds-nav-scroll">
             <?php if ($role === 'super_admin'): ?>
-                <div class="ds-nav-section">Platform Control</div>
+                <div class="ds-nav-section">Live Planning &amp; Core</div>
                 <a href="<?= base_url('admin/dashboard') ?>" class="ds-nav-link <?= $isActive('admin/dashboard') ?>"><i class="bi bi-grid-1x2-fill"></i> Dashboard</a>
-                <a href="<?= base_url('admin/users') ?>" class="ds-nav-link <?= $isActive('admin/users') ?>"><i class="bi bi-people-fill"></i> User & Role Accounts</a>
-                <a href="<?= base_url('admin/colleges') ?>" class="ds-nav-link <?= $isActive('admin/colleges') ?>"><i class="bi bi-building-fill"></i> Colleges</a>
-                <a href="<?= base_url('admin/expense-categories') ?>" class="ds-nav-link <?= $isActive('admin/expense-categories') ?>"><i class="bi bi-tags-fill"></i> Expense Types</a>
-                <a href="<?= base_url('admin/settings') ?>" class="ds-nav-link <?= $isActive('admin/settings') ?>"><i class="bi bi-sliders"></i> Platform Settings</a>
-                <a href="<?= base_url('admin/audit-logs') ?>" class="ds-nav-link <?= $isActive('admin/audit-logs') ?>"><i class="bi bi-shield-check"></i> Audit & Security Logs</a>
+                <a href="<?= base_url('core') ?>" class="ds-nav-link <?= $isActive('core') ?>"><i class="bi bi-kanban-fill"></i> Core Planning &amp; Offline</a>
+                <a href="<?= base_url('meetings') ?>" class="ds-nav-link <?= $isActive('meetings') ?>"><i class="bi bi-camera-video-fill text-danger"></i> Online Meet Studio <span class="badge bg-danger ms-auto">LIVE</span></a>
+                <a href="<?= base_url('reports') ?>" class="ds-nav-link <?= $isActive('reports') ?>"><i class="bi bi-file-earmark-richtext"></i> Reports &amp; Custom Formats</a>
                 <div class="ds-nav-section">Operations</div>
+                <a href="<?= base_url('teacher/workflow') ?>" class="ds-nav-link <?= $isActive('teacher/workflow') ?>"><i class="bi bi-diagram-3"></i> Operations Workflow</a>
                 <a href="<?= base_url('teacher/events') ?>" class="ds-nav-link <?= $isActive('teacher/events') ?>"><i class="bi bi-calendar-event"></i> All Events</a>
-                <a href="<?= base_url('teacher/participants') ?>" class="ds-nav-link <?= $isActive('teacher/participants') ?>"><i class="bi bi-person-badge"></i> Registrations & KYC</a>
-                <a href="<?= base_url('teacher/submissions') ?>" class="ds-nav-link <?= $isActive('teacher/submissions') ?>"><i class="bi bi-folder-check"></i> Submissions & Integrity</a>
-                <a href="<?= base_url('teacher/rubrics') ?>" class="ds-nav-link <?= $isActive('teacher/rubrics') ?>"><i class="bi bi-list-check"></i> Rubrics & Judges</a>
-                <a href="<?= base_url('teacher/results') ?>" class="ds-nav-link <?= $isActive('teacher/results') ?>"><i class="bi bi-trophy"></i> Results & Audit</a>
+                <a href="<?= base_url('teacher/participants') ?>" class="ds-nav-link <?= $isActive('teacher/participants') ?>"><i class="bi bi-person-badge"></i> Registrations &amp; KYC</a>
+                <a href="<?= base_url('teacher/submissions') ?>" class="ds-nav-link <?= $isActive('teacher/submissions') ?>"><i class="bi bi-folder-check"></i> Submissions &amp; Integrity</a>
+                <a href="<?= base_url('teacher/rubrics') ?>" class="ds-nav-link <?= $isActive('teacher/rubrics') ?>"><i class="bi bi-list-check"></i> Rubrics &amp; Judges</a>
+                <a href="<?= base_url('teacher/results') ?>" class="ds-nav-link <?= $isActive('teacher/results') ?>"><i class="bi bi-trophy"></i> Results &amp; Audit</a>
                 <a href="<?= base_url('laboratories') ?>" class="ds-nav-link <?= $isActive('laboratories') ?>"><i class="bi bi-pc-display"></i> 3D Lab Allocation</a>
                 <a href="<?= base_url('certificates') ?>" class="ds-nav-link <?= $isActive('certificates') ?>"><i class="bi bi-award"></i> Certificates</a>
                 <a href="<?= base_url('passes/scanner') ?>" class="ds-nav-link <?= $isActive('passes') ?>"><i class="bi bi-qr-code-scan"></i> Event Pass Scanner</a>
                 <a href="<?= base_url('expenses') ?>" class="ds-nav-link <?= $isActive('expenses') ?>"><i class="bi bi-cash-stack"></i> Expense Management</a>
-                <a href="<?= base_url('reports') ?>" class="ds-nav-link <?= $isActive('reports') ?>"><i class="bi bi-bar-chart-line"></i> Reports & Analytics</a>
                 <a href="<?= base_url('chatbot/manage') ?>" class="ds-nav-link <?= $isActive('chatbot/manage') ?>"><i class="bi bi-stars"></i> AI Insights Studio</a>
-
+                <div class="ds-nav-section">Platform Control</div>
+                <a href="<?= base_url('admin/users') ?>" class="ds-nav-link <?= $isActive('admin/users') ?>"><i class="bi bi-people-fill"></i> User &amp; Role Accounts</a>
+                <a href="<?= base_url('admin/colleges') ?>" class="ds-nav-link <?= $isActive('admin/colleges') ?>"><i class="bi bi-building-fill"></i> Colleges</a>
+                <a href="<?= base_url('admin/expense-categories') ?>" class="ds-nav-link <?= $isActive('admin/expense-categories') ?>"><i class="bi bi-tags-fill"></i> Expense Types</a>
+                <a href="<?= base_url('admin/settings') ?>" class="ds-nav-link <?= $isActive('admin/settings') ?>"><i class="bi bi-sliders"></i> Platform Settings</a>
+                <a href="<?= base_url('admin/audit-logs') ?>" class="ds-nav-link <?= $isActive('admin/audit-logs') ?>"><i class="bi bi-shield-check"></i> Audit &amp; Security Logs</a>
             <?php elseif ($role === 'college_president'): ?>
                 <div class="ds-nav-section">Executive Overview</div>
                 <a href="<?= base_url('president/dashboard') ?>" class="ds-nav-link <?= $isActive('president/dashboard') ?>"><i class="bi bi-grid-1x2-fill"></i> College Dashboard</a>
                 <a href="<?= base_url('teacher/events') ?>" class="ds-nav-link <?= $isActive('teacher/events') ?>"><i class="bi bi-calendar-event"></i> College Events</a>
                 <a href="<?= base_url('teacher/participants') ?>" class="ds-nav-link <?= $isActive('teacher/participants') ?>"><i class="bi bi-people"></i> Participants & KYC</a>
                 <a href="<?= base_url('teacher/results') ?>" class="ds-nav-link <?= $isActive('teacher/results') ?>"><i class="bi bi-trophy"></i> Evaluation & Results</a>
+                <a href="<?= base_url('core') ?>" class="ds-nav-link <?= $isActive('core') ?>"><i class="bi bi-kanban"></i> Core Planning &amp; Offline</a>
+                <a href="<?= base_url('meetings') ?>" class="ds-nav-link <?= $isActive('meetings') ?>"><i class="bi bi-camera-video"></i> Online Meet Studio</a>
                 <a href="<?= base_url('laboratories') ?>" class="ds-nav-link <?= $isActive('laboratories') ?>"><i class="bi bi-pc-display"></i> 3D Lab Allocation</a>
                 <a href="<?= base_url('expenses') ?>" class="ds-nav-link <?= $isActive('expenses') ?>"><i class="bi bi-receipt"></i> Expense Review</a>
                 <a href="<?= base_url('certificates') ?>" class="ds-nav-link <?= $isActive('certificates') ?>"><i class="bi bi-award"></i> Certificates</a>
@@ -75,6 +80,8 @@ $isActive  = static fn (string $prefix): string => str_starts_with($uriPath, tri
                 <a href="<?= base_url('teacher/rubrics') ?>" class="ds-nav-link <?= $isActive('teacher/rubrics') ?>"><i class="bi bi-clipboard2-check"></i> Rubrics & Judges</a>
                 <a href="<?= base_url('teacher/results') ?>" class="ds-nav-link <?= $isActive('teacher/results') ?>"><i class="bi bi-trophy-fill"></i> Results & Audit</a>
                 <div class="ds-nav-section">Automation & Operations</div>
+                <a href="<?= base_url('core') ?>" class="ds-nav-link <?= $isActive('core') ?>"><i class="bi bi-kanban-fill"></i> Core Planning &amp; Offline</a>
+                <a href="<?= base_url('meetings') ?>" class="ds-nav-link <?= $isActive('meetings') ?>"><i class="bi bi-camera-video-fill"></i> Online Meet Studio</a>
                 <a href="<?= base_url('laboratories') ?>" class="ds-nav-link <?= $isActive('laboratories') ?>"><i class="bi bi-pc-display-horizontal"></i> 3D Lab Allocation</a>
                 <a href="<?= base_url('certificates') ?>" class="ds-nav-link <?= $isActive('certificates') ?>"><i class="bi bi-award-fill"></i> Certificates</a>
                 <a href="<?= base_url('passes/scanner') ?>" class="ds-nav-link <?= $isActive('passes') ?>"><i class="bi bi-qr-code-scan"></i> Event Pass Scanner</a>
@@ -86,11 +93,13 @@ $isActive  = static fn (string $prefix): string => str_starts_with($uriPath, tri
                 <div class="ds-nav-section">Anonymous Judging</div>
                 <a href="<?= base_url('judge/dashboard') ?>" class="ds-nav-link <?= $isActive('judge/dashboard') ?>"><i class="bi bi-grid-1x2-fill"></i> Judge Dashboard</a>
                 <a href="<?= base_url('judge/evaluations') ?>" class="ds-nav-link <?= $isActive('judge/evaluations') ?>"><i class="bi bi-shield-lock-fill"></i> Blind Evaluations</a>
+                <a href="<?= base_url('meetings') ?>" class="ds-nav-link <?= $isActive('meetings') ?>"><i class="bi bi-camera-video"></i> Online Meet Studio</a>
 
             <?php elseif ($role === 'student'): ?>
                 <div class="ds-nav-section">Participant Portal</div>
                 <a href="<?= base_url('student/dashboard') ?>" class="ds-nav-link <?= $isActive('student/dashboard') ?>"><i class="bi bi-grid-1x2-fill"></i> My Dashboard</a>
                 <a href="<?= base_url('student/events') ?>" class="ds-nav-link <?= $isActive('student/events') ?>"><i class="bi bi-compass"></i> Browse & Register</a>
+                <a href="<?= base_url('meetings') ?>" class="ds-nav-link <?= $isActive('meetings') ?>"><i class="bi bi-camera-video"></i> Online Event Meets</a>
                 <a href="<?= base_url('student/teams') ?>" class="ds-nav-link <?= $isActive('student/teams') ?>"><i class="bi bi-people-fill"></i> Teams & KYC</a>
                 <a href="<?= base_url('student/submissions') ?>" class="ds-nav-link <?= $isActive('student/submissions') ?>"><i class="bi bi-cloud-arrow-up-fill"></i> Project Submissions</a>
                 <a href="<?= base_url('student/passes') ?>" class="ds-nav-link <?= $isActive('student/passes') ?>"><i class="bi bi-qr-code"></i> Event Passes</a>
@@ -100,6 +109,8 @@ $isActive  = static fn (string $prefix): string => str_starts_with($uriPath, tri
 
             <?php elseif ($role === 'verifier'): ?>
                 <div class="ds-nav-section">Core Committee &amp; Gate</div>
+                <a href="<?= base_url('core') ?>" class="ds-nav-link <?= $isActive('core') ?>"><i class="bi bi-kanban-fill"></i> Core Work &amp; Planning</a>
+                <a href="<?= base_url('meetings') ?>" class="ds-nav-link <?= $isActive('meetings') ?>"><i class="bi bi-camera-video-fill"></i> Online Meet Studio</a>
                 <a href="<?= base_url('passes/scanner') ?>" class="ds-nav-link <?= $isActive('passes/scanner') ?>"><i class="bi bi-qr-code-scan"></i> QR Pass Scanner</a>
                 <a href="<?= base_url('passes/checkins') ?>" class="ds-nav-link <?= $isActive('passes/checkins') ?>"><i class="bi bi-list-check"></i> Check-In Log</a>
                 <a href="<?= base_url('laboratories') ?>" class="ds-nav-link <?= $isActive('laboratories') ?>"><i class="bi bi-pc-display"></i> 3D Lab Allocation</a>

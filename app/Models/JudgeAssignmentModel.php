@@ -425,4 +425,52 @@ class JudgeAssignmentModel extends Model
         ]);
         $this->db->transComplete();
     }
+
+    /**
+     * Groups judge assignments by submission_id for inline oversight inside Submissions & Workflow Pipeline.
+     *
+     * @param list<int> $submissionIds
+     * @return array<int, list<array>>
+     */
+    public function getAssignmentsBySubmissionIds(array $submissionIds): array
+    {
+        $submissionIds = array_values(array_unique(array_filter(array_map('intval', $submissionIds))));
+        if ($submissionIds === []) {
+            return [];
+        }
+
+        $rows = $this->db->table($this->table . ' ja')
+            ->select('ja.id, ja.submission_id, ja.judge_user_id, ja.assignment_status, ja.is_shortlisted, ja.nomination_tag, ja.assigned_at, ja.completed_at, u.name AS judge_name, u.username AS judge_username, ef.total_score, r.max_marks')
+            ->join('users u', 'u.id = ja.judge_user_id')
+            ->join('event_rounds r', 'r.id = ja.round_id')
+            ->join('evaluation_feedback ef', 'ef.assignment_id = ja.id', 'left')
+            ->whereIn('ja.submission_id', $submissionIds)
+            ->orderBy('ja.assigned_at', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        $grouped = [];
+        foreach ($rows as $row) {
+            $grouped[(int) $row['submission_id']][] = $row;
+        }
+
+        return $grouped;
+    }
+
+    /**
+     * Fetches assignment detail along with lock and submission code for safe reassignment/unassignment.
+     */
+    public function findWithLockAndSubmission(int $assignmentId): ?array
+    {
+        $row = $this->db->table($this->table . ' ja')
+            ->select('ja.*, ps.anonymous_eval_code, ps.submission_code, u.name AS judge_name, el.is_locked')
+            ->join('project_submissions ps', 'ps.id = ja.submission_id')
+            ->join('users u', 'u.id = ja.judge_user_id')
+            ->join('evaluation_locks el', 'el.assignment_id = ja.id', 'left')
+            ->where('ja.id', $assignmentId)
+            ->get()
+            ->getRowArray();
+
+        return $row ?: null;
+    }
 }

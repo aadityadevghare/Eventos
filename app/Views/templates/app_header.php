@@ -11,6 +11,8 @@ $isActive = static fn (string $prefix): string => str_starts_with($uriPath, trim
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="<?= csrf_hash() ?>">
     <meta name="base-url" content="<?= base_url() ?>">
+    <meta name="author" content="AADITYA SANTOSH DEVGHARE, SONAL KAMLESH TRIPATHI">
+    <meta name="robots" content="noindex, nofollow, noarchive">
     <title><?= esc($pageTitle ?? 'Dashboard') ?> — OUTPLAY</title>
     <link rel="icon" type="image/svg+xml" href="<?= base_url('favicon.svg') ?>">
     <link rel="preconnect" href="https://fonts.googleapis.com">

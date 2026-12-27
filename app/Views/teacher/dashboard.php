@@ -6,7 +6,8 @@
         <p class="ds-welcome-sub">Orchestrate events, verify KYC registrations, assign blind rubrics &amp; 3D labs, and publish results.</p>
     </div>
     <div class="d-flex flex-wrap gap-2">
-        <a href="<?= base_url('teacher/events/create') ?>" class="btn btn-primary btn-sm px-3"><i class="bi bi-plus-lg me-1"></i> Create Event</a>
+        <a href="<?= base_url('teacher/workflow') ?>" class="btn btn-primary btn-sm px-3"><i class="bi bi-diagram-3-fill me-1"></i> Workflow Pipeline</a>
+        <a href="<?= base_url('teacher/events/create') ?>" class="btn btn-outline-primary btn-sm px-3"><i class="bi bi-plus-lg me-1"></i> Create Event</a>
         <a href="<?= base_url('teacher/participants') ?>" class="btn btn-outline-primary btn-sm px-3"><i class="bi bi-person-check me-1"></i> Registrations &amp; KYC</a>
         <a href="<?= base_url('laboratories') ?>" class="btn btn-outline-primary btn-sm px-3"><i class="bi bi-pc-display me-1"></i> 3D Labs</a>
     </div>

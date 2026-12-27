@@ -19,8 +19,11 @@ class EventModel extends Model
         'description',
         'banner_path',
         'event_type',
+        'custom_event_label',
+        'delivery_mode',
         'organizing_department',
         'venue',
+        'online_meeting_url',
         'start_date',
         'end_date',
         'registration_start',
@@ -105,7 +108,7 @@ class EventModel extends Model
     public function getPresidentDashboardEvents(?int $collegeId): array
     {
         $b = $this->db->table($this->table . ' e')
-            ->select('e.*, ec.name AS category_name, u.name AS coordinator_name, (SELECT COUNT(*) FROM registrations r WHERE r.event_id = e.id AND r.approval_status = "approved") AS participant_count, (SELECT COALESCE(SUM(ee.amount), 0) FROM event_expenses ee WHERE ee.event_id = e.id AND ee.deleted_at IS NULL) AS total_expense')
+            ->select('e.*, ec.name AS category_name, u.name AS coordinator_name, (SELECT COUNT(*) FROM registrations r WHERE r.event_id = e.id AND r.approval_status = "approved") AS participant_count, (SELECT COUNT(*) FROM registrations r2 WHERE r2.event_id = e.id AND r2.approval_status = "pending") AS pending_reg_count, (SELECT COUNT(*) FROM project_submissions ps WHERE ps.event_id = e.id) AS submission_count, (SELECT COUNT(*) FROM judge_assignments ja WHERE ja.event_id = e.id) AS assigned_evals, (SELECT COUNT(*) FROM judge_assignments ja2 WHERE ja2.event_id = e.id AND ja2.assignment_status = "submitted") AS completed_evals, (SELECT COUNT(*) FROM certificates ct WHERE ct.event_id = e.id AND ct.status = "valid") AS certificate_count, (SELECT COALESCE(SUM(ee.amount), 0) FROM event_expenses ee WHERE ee.event_id = e.id AND ee.deleted_at IS NULL) AS total_expense')
             ->join('event_categories ec', 'ec.id = e.category_id', 'left')
             ->join('users u', 'u.id = e.created_by', 'left')
             ->where('e.deleted_at IS NULL', null, false);

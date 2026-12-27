@@ -8,6 +8,9 @@ use PHPMailer\PHPMailer\PHPMailer;
 
 class NotificationService
 {
+    /** @var callable|null */
+    public static $testEmailTransport = null;
+
     protected BaseConnection $db;
     protected SmsNotificationService $smsService;
 
@@ -265,6 +268,87 @@ class NotificationService
         );
 
         return ! empty($res['ok']);
+    }
+
+    /**
+     * Send a drafted plain-text/HTML email with an optional file attachment (e.g. generated Certificate PDF).
+     *
+     * @return array{ok: bool, status: string, error: ?string}
+     */
+    public function sendCustomEmail(
+        string $toEmail,
+        string $toName,
+        string $subject,
+        string $plainTextBody,
+        ?string $attachmentPath = null,
+        ?string $attachmentName = null,
+        ?int $userId = null,
+        ?int $notifId = null
+    ): array {
+        $toEmail = strtolower(trim($toEmail));
+        if ($toEmail === '' || ! filter_var($toEmail, FILTER_VALIDATE_EMAIL)) {
+            return ['ok' => false, 'status' => 'failed', 'error' => 'Invalid recipient email address.'];
+        }
+
+        if (self::$testEmailTransport !== null) {
+            $res = (self::$testEmailTransport)([
+                'to_email'        => $toEmail,
+                'to_name'         => $toName,
+                'subject'         => $subject,
+                'body_text'       => $plainTextBody,
+                'attachment_path' => $attachmentPath,
+                'attachment_name' => $attachmentName,
+            ]);
+            $ok     = ! empty($res['ok']);
+            $status = (string) ($res['status'] ?? ($ok ? 'sent' : 'failed'));
+            $error  = $res['error'] ?? null;
+            $this->logDelivery($notifId, $userId, 'email', $toEmail, $subject, 'smtp_test', $status, $error);
+            return ['ok' => $ok, 'status' => $status, 'error' => $error];
+        }
+
+        $cfg    = $this->getEmailConfig();
+        $status = $this->getEmailStatus();
+        if (! $status['configured']) {
+            $this->logDelivery($notifId, $userId, 'email', $toEmail, $subject, 'smtp', 'not_configured', $status['reason']);
+            return ['ok' => false, 'status' => 'not_configured', 'error' => $status['reason']];
+        }
+
+        try {
+            $mail = new PHPMailer(true);
+            $mail->isSMTP();
+            $mail->Host       = $cfg['host'];
+            $mail->SMTPAuth   = true;
+            $mail->Username   = $cfg['user'];
+            $mail->Password   = $cfg['pass'];
+            $mail->SMTPSecure = $cfg['crypto'];
+            $mail->Port       = $cfg['port'];
+            $mail->CharSet    = 'UTF-8';
+            $mail->setFrom($cfg['from_email'], $cfg['from_name']);
+            $mail->addAddress($toEmail, $toName !== '' ? $toName : $toEmail);
+
+            if ($attachmentPath !== null && is_file($attachmentPath) && is_readable($attachmentPath)) {
+                $mail->addAttachment($attachmentPath, $attachmentName ?: basename($attachmentPath));
+            }
+
+            $mail->isHTML(true);
+            $mail->Subject = $subject;
+            $mail->Body    = '<div style="font-family:Inter,Arial,sans-serif;max-width:600px;margin:auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff;">'
+                . '<div style="font-size:11px;color:#2563eb;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;">OUTPLAY Official Certificate Dispatch</div>'
+                . '<h3 style="margin:8px 0 14px;color:#0f172a;">' . esc($subject) . '</h3>'
+                . '<div style="color:#334155;line-height:1.65;font-size:14px;">' . nl2br(esc($plainTextBody)) . '</div>'
+                . '<hr style="border:none;border-top:1px solid #e2e8f0;margin:20px 0;">'
+                . '<p style="font-size:12px;color:#64748b;margin:0;">Issued through OUTPLAY Event Management &amp; Evaluation Platform.</p>'
+                . '</div>';
+            $mail->AltBody = $plainTextBody;
+            $mail->send();
+
+            $this->logDelivery($notifId, $userId, 'email', $toEmail, $subject, 'smtp', 'sent', null);
+            return ['ok' => true, 'status' => 'sent', 'error' => null];
+        } catch (\Throwable $e) {
+            log_message('warning', 'Certificate SMTP dispatch failed: ' . $e->getMessage());
+            $this->logDelivery($notifId, $userId, 'email', $toEmail, $subject, 'smtp', 'failed', $e->getMessage());
+            return ['ok' => false, 'status' => 'failed', 'error' => $e->getMessage()];
+        }
     }
 
     protected function logDelivery(?int $notifId, ?int $userId, string $channel, string $recipient, string $subject, string $provider, string $status, ?string $error): void

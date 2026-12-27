@@ -129,4 +129,18 @@ abstract class BaseController extends Controller
     {
         return $this->response->setStatusCode($status)->setJSON(array_merge(['ok' => false, 'error' => $message], $extra));
     }
+
+    /**
+     * Resolves an optional internal `return_to` POST/GET target without allowing open redirects.
+     */
+    protected function safeRedirectUrl(string $fallbackUrl): string
+    {
+        $rt = trim((string) ($this->request->getPost('return_to') ?? $this->request->getGet('return_to') ?? ''));
+        $rt = ltrim($rt, '/');
+        if ($rt !== '' && preg_match('#^(teacher|president|certificates|events|laboratories)(/[A-Za-z0-9_\-/?=&%]*)?$#', $rt)) {
+            return base_url($rt);
+        }
+
+        return $fallbackUrl;
+    }
 }

@@ -8,7 +8,8 @@
     </form>
 
     <?php if ($activeEvent): ?>
-        <div class="d-flex gap-2">
+        <div class="d-flex flex-wrap gap-2">
+            <a href="<?= base_url('teacher/workflow?event_id=' . (int) $activeEvent['id']) ?>" class="btn btn-sm btn-outline-secondary"><i class="bi bi-diagram-3 me-1"></i>Workflow Pipeline</a>
             <?php if (has_permission('results.calculate')): ?>
                 <form action="<?= base_url('teacher/results/calculate/' . $activeEvent['id']) ?>" method="post">
                     <?= csrf_field() ?>
@@ -19,9 +20,12 @@
                 <form action="<?= base_url('teacher/results/publish/' . $activeEvent['id']) ?>" method="post">
                     <?= csrf_field() ?>
                     <button class="btn btn-sm btn-success" data-confirm="Approve rankings and publish official results to all participants?">
-                        <i class="bi bi-megaphone-fill me-1"></i>Approve & Publish Results
+                        <i class="bi bi-megaphone-fill me-1"></i>Approve &amp; Publish Results
                     </button>
                 </form>
+            <?php endif; ?>
+            <?php if (($approval && $approval['approval_status'] === 'published') && has_permission('certificates.issue')): ?>
+                <a href="<?= base_url('certificates?event_id=' . (int) $activeEvent['id']) ?>" class="btn btn-sm btn-warning text-dark fw-semibold"><i class="bi bi-award-fill me-1"></i>Issue Certificates &rarr;</a>
             <?php endif; ?>
         </div>
     <?php endif; ?>

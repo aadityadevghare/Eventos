@@ -25,11 +25,40 @@ $dtVal  = static fn (?string $d): string => $d ? date('Y-m-d\TH:i', strtotime($d
                 <textarea name="description" class="form-control" rows="3" required><?= esc(old('description', $event['description'] ?? '')) ?></textarea>
             </div>
             <div class="col-md-4">
-                <label class="form-label small fw-semibold">Event Type *</label>
+                <label class="form-label small fw-semibold">Event Type (Any Event / Activity) *</label>
                 <select name="event_type" class="form-select">
-                    <?php foreach (['hackathon', 'project_competition', 'coding_contest', 'symposium', 'workshop'] as $tp): ?>
-                        <option value="<?= $tp ?>" <?= ($event['event_type'] ?? 'hackathon') === $tp ? 'selected' : '' ?>><?= ucwords(str_replace('_', ' ', $tp)) ?></option>
+                    <?php
+                    $eventTypes = [
+                        'hackathon'           => 'Hackathon / Tech Build',
+                        'cultural_fest'       => 'Cultural Fest / Dance / Music',
+                        'sports_tournament'   => 'Sports & Athletics / Esports',
+                        'seminar_webinar'     => 'Seminar / Guest Lecture / Webinar',
+                        'workshop'            => 'Workshop / Bootcamp',
+                        'debate_quiz'         => 'Debate / MUN / Quiz',
+                        'project_competition' => 'Project Expo / Competition',
+                        'coding_contest'      => 'Coding Contest',
+                        'symposium'           => 'Symposium / Conference',
+                        'social_drive'        => 'Social / NSS / Community Drive',
+                        'custom'              => 'Other / Custom Activity',
+                    ];
+                    $curType = $event['event_type'] ?? 'hackathon';
+                    ?>
+                    <?php foreach ($eventTypes as $tk => $tl): ?>
+                        <option value="<?= $tk ?>" <?= $curType === $tk ? 'selected' : '' ?>><?= esc($tl) ?></option>
                     <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small fw-semibold">Custom Event Label (Optional)</label>
+                <input type="text" name="custom_event_label" class="form-control" value="<?= esc($event['custom_event_label'] ?? '') ?>" placeholder="e.g. Annual Tech & Cultural Summit">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small fw-semibold">Event Mode (Offline / Online / Hybrid) *</label>
+                <select name="delivery_mode" class="form-select">
+                    <?php $curMode = $event['delivery_mode'] ?? 'offline'; ?>
+                    <option value="offline" <?= $curMode === 'offline' ? 'selected' : '' ?>>Offline (On-Campus / Venue)</option>
+                    <option value="online" <?= $curMode === 'online' ? 'selected' : '' ?>>Online (Virtual / Built-in Meet)</option>
+                    <option value="hybrid" <?= $curMode === 'hybrid' ? 'selected' : '' ?>>Hybrid (Campus + Online Meet)</option>
                 </select>
             </div>
             <div class="col-md-4">
@@ -41,12 +70,16 @@ $dtVal  = static fn (?string $d): string => $d ? date('Y-m-d\TH:i', strtotime($d
                 </select>
             </div>
             <div class="col-md-4">
-                <label class="form-label small fw-semibold">Organizing Department</label>
-                <input type="text" name="organizing_department" class="form-control" value="<?= esc($event['organizing_department'] ?? '') ?>" placeholder="Computer Engineering">
+                <label class="form-label small fw-semibold">Organizing Department / Club</label>
+                <input type="text" name="organizing_department" class="form-control" value="<?= esc($event['organizing_department'] ?? '') ?>" placeholder="Computer Engg / Cultural / Sports Council">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small fw-semibold">Online Meet Link / Backup URL (Optional)</label>
+                <input type="text" name="online_meeting_url" class="form-control" value="<?= esc($event['online_meeting_url'] ?? '') ?>" placeholder="Built-in OUTPLAY Meet created in Meetings tab">
             </div>
             <div class="col-md-6">
-                <label class="form-label small fw-semibold">Venue *</label>
-                <input type="text" name="venue" class="form-control" value="<?= esc($event['venue'] ?? '') ?>" required>
+                <label class="form-label small fw-semibold">Venue / Platform Room *</label>
+                <input type="text" name="venue" class="form-control" value="<?= esc($event['venue'] ?? '') ?>" placeholder="Main Auditorium / Lab 201 / OUTPLAY Online Room" required>
             </div>
             <div class="col-md-6">
                 <label class="form-label small fw-semibold">Event Banner Image (Optional)</label>

@@ -1,3 +1,6 @@
+<?php
+$subReturnTo = 'teacher/submissions' . ($activeEventId > 0 ? '?event_id=' . (int) $activeEventId : '');
+?>
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
     <form method="get" class="d-flex gap-2">
         <select name="event_id" class="form-select form-select-sm" onchange="this.form.submit()">
@@ -7,7 +10,13 @@
             <?php endforeach; ?>
         </select>
     </form>
-    <input type="search" class="form-control form-control-sm w-auto" placeholder="Search submissions..." data-table-search="subsTable">
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <input type="search" class="form-control form-control-sm w-auto" placeholder="Search submissions..." data-table-search="subsTable">
+        <?php if (has_permission('judges.create')): ?>
+            <button type="button" class="btn btn-sm btn-dark" data-bs-toggle="modal" data-bs-target="#subAddJudgeModal"><i class="bi bi-person-plus me-1"></i>Create Judge</button>
+        <?php endif; ?>
+        <a href="<?= base_url('teacher/workflow' . ($activeEventId > 0 ? '?event_id=' . (int) $activeEventId : '')) ?>" class="btn btn-sm btn-primary"><i class="bi bi-diagram-3-fill me-1"></i>Workflow Pipeline</a>
+    </div>
 </div>
 
 <?php if (! empty($duplicates)): ?>
@@ -50,15 +59,38 @@
 <?php endif; ?>
 
 <div class="ds-card p-4 mb-4">
-    <h5 class="fw-bold mb-3">Project Submissions & Integrity Controls</h5>
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+            <h5 class="fw-bold mb-0">Project Submissions, Integrity &amp; Judge Assignment</h5>
+            <div class="small text-muted">Assign submitted projects directly to blind judges or run duplicate &amp; commit checks.</div>
+        </div>
+        <?php if (has_permission('results.view')): ?>
+            <a href="<?= base_url('teacher/results' . ($activeEventId > 0 ? '?event_id=' . (int) $activeEventId : '')) ?>" class="btn btn-sm btn-outline-success">Next: Calculate &amp; Publish Results &rarr;</a>
+        <?php endif; ?>
+    </div>
     <div class="table-responsive">
-        <table id="subsTable" class="table table-ds">
-            <thead><tr><th>Code / Anon ID</th><th>Project & Team</th><th>Repository & Commit</th><th>Files</th><th>Status</th><th class="text-end">Integrity Actions</th></tr></thead>
+        <table id="subsTable" class="table table-ds align-middle">
+            <thead>
+                <tr>
+                    <th>Code / Anon ID</th>
+                    <th>Project &amp; Team</th>
+                    <th>Repository &amp; Files</th>
+                    <th>Status</th>
+                    <th style="min-width:250px;">Assigned Judge &amp; Quick Assign</th>
+                    <th class="text-end">Integrity Actions</th>
+                </tr>
+            </thead>
             <tbody>
                 <?php if (empty($submissions)): ?>
                     <tr><td colspan="6" class="text-center text-muted py-4">No project submissions yet.</td></tr>
                 <?php else: ?>
                     <?php foreach ($submissions as $s): ?>
+                        <?php
+                        $sid        = (int) $s['id'];
+                        $assigned   = $assignmentsBySubmission[$sid] ?? [];
+                        $assignedId = array_map('intval', array_column($assigned, 'judge_user_id'));
+                        $subCoi     = $coiMap[$sid] ?? [];
+                        ?>
                         <tr>
                             <td class="small">
                                 <div><code><?= esc($s['submission_code']) ?></code></div>
@@ -73,13 +105,68 @@
                                 <?php if (! empty($s['latest_commit_hash'])): ?>
                                     <div class="text-muted">SHA: <code><?= esc(substr($s['latest_commit_hash'], 0, 12)) ?></code></div>
                                 <?php endif; ?>
-                            </td>
-                            <td class="small">
-                                <?php foreach (($filesMap[(int) $s['id']] ?? []) as $f): ?>
+                                <?php foreach (($filesMap[$sid] ?? []) as $f): ?>
                                     <div><a href="<?= base_url('teacher/submissions/file/' . $f['id']) ?>"><i class="bi bi-download"></i> <?= esc($f['original_filename']) ?></a></div>
                                 <?php endforeach; ?>
                             </td>
                             <td><?= status_badge($s['status']) ?></td>
+                            <td class="small">
+                                <?php if (! empty($assigned)): ?>
+                                    <div class="d-flex flex-column gap-1 mb-2">
+                                        <?php foreach ($assigned as $as): ?>
+                                            <div class="d-flex align-items-center justify-content-between gap-1 bg-light border rounded px-2 py-1">
+                                                <span>
+                                                    <strong><?= esc($as['judge_name']) ?></strong>
+                                                    <?= status_badge($as['assignment_status']) ?>
+                                                    <?php if ($as['total_score'] !== null): ?>
+                                                        <span class="badge bg-primary-subtle text-primary ms-1"><?= esc($as['total_score']) ?></span>
+                                                    <?php endif; ?>
+                                                </span>
+                                                <?php if ($as['assignment_status'] !== 'submitted' && has_permission('judges.assign')): ?>
+                                                    <form action="<?= base_url('teacher/judges/unassign/' . $as['id']) ?>" method="post" class="d-inline">
+                                                        <?= csrf_field() ?>
+                                                        <input type="hidden" name="return_to" value="<?= esc($subReturnTo) ?>">
+                                                        <button class="btn btn-link btn-sm text-danger p-0" title="Remove pending judge" data-confirm="Unassign this judge before evaluation?"><i class="bi bi-x-circle"></i></button>
+                                                    </form>
+                                                <?php endif; ?>
+                                            </div>
+                                        <?php endforeach; ?>
+                                    </div>
+                                <?php endif; ?>
+
+                                <?php if (has_permission('judges.assign')): ?>
+                                    <?php if (empty($judges)): ?>
+                                        <span class="text-muted">No active judges yet.</span>
+                                    <?php else: ?>
+                                        <form action="<?= base_url('teacher/judges/assign') ?>" method="post" class="d-flex flex-column gap-1">
+                                            <?= csrf_field() ?>
+                                            <input type="hidden" name="submission_id" value="<?= $sid ?>">
+                                            <input type="hidden" name="return_to" value="<?= esc($subReturnTo) ?>">
+                                            <div class="input-group input-group-sm">
+                                                <select name="judge_user_id" class="form-select form-select-sm" required>
+                                                    <option value="">Assign Judge...</option>
+                                                    <?php foreach ($judges as $j): ?>
+                                                        <?php
+                                                        $jid       = (int) $j['id'];
+                                                        $isAlready = in_array($jid, $assignedId, true);
+                                                        $hasCoi    = isset($subCoi[$jid]);
+                                                        ?>
+                                                        <option value="<?= $jid ?>" <?= $isAlready ? 'disabled' : '' ?>>
+                                                            <?= esc($j['name']) ?><?= $isAlready ? ' (Assigned)' : ($hasCoi ? ' [Same College COI]' : '') ?>
+                                                        </option>
+                                                    <?php endforeach; ?>
+                                                </select>
+                                                <button class="btn btn-primary">Assign</button>
+                                            </div>
+                                            <?php if ($subCoi !== []): ?>
+                                                <label class="form-check small text-muted mb-0" style="font-size:0.72rem;">
+                                                    <input type="checkbox" class="form-check-input" name="force_coi" value="1"> Override same-college COI
+                                                </label>
+                                            <?php endif; ?>
+                                        </form>
+                                    <?php endif; ?>
+                                <?php endif; ?>
+                            </td>
                             <td class="text-end text-nowrap">
                                 <?php if (has_permission('submissions.repo_verify')): ?>
                                     <form action="<?= base_url('teacher/submissions/check-repo/' . $s['id']) ?>" method="post" class="d-inline">
@@ -147,6 +234,28 @@
         </form>
     </div>
 </div>
+
+<?php if (has_permission('judges.create')): ?>
+<div class="modal fade" id="subAddJudgeModal" tabindex="-1">
+    <div class="modal-dialog">
+        <form action="<?= base_url('teacher/judges/create') ?>" method="post" class="modal-content">
+            <?= csrf_field() ?>
+            <input type="hidden" name="event_id" value="<?= (int) $activeEventId ?>">
+            <input type="hidden" name="return_to" value="<?= esc($subReturnTo) ?>">
+            <div class="modal-header"><h5 class="modal-title fw-bold">Create Judge Panel Account</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body row g-2">
+                <div class="col-12"><label class="form-label small fw-semibold">Full Name *</label><input type="text" name="name" class="form-control" required></div>
+                <div class="col-12"><label class="form-label small fw-semibold">Email *</label><input type="email" name="email" class="form-control" required></div>
+                <div class="col-12"><label class="form-label small fw-semibold">Password (min 8 chars) *</label><input type="text" name="password" class="form-control" minlength="8" required></div>
+                <div class="col-md-6"><label class="form-label small fw-semibold">Organization / College</label><input type="text" name="organization" class="form-control"></div>
+                <div class="col-md-6"><label class="form-label small fw-semibold">Expertise Domain</label><input type="text" name="expertise_area" class="form-control"></div>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-primary btn-sm">Generate Judge Credentials</button></div>
+        </form>
+    </div>
+</div>
+<?php endif; ?>
+
 <script>
 document.querySelectorAll('.reopen-sub-btn').forEach((b) => {
     b.addEventListener('click', () => {

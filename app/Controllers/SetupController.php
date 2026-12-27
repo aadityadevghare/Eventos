@@ -2,28 +2,30 @@
 
 namespace App\Controllers;
 
+use CodeIgniter\Exceptions\PageNotFoundException;
 use Config\Database;
 
 class SetupController extends BaseController
 {
     public function index()
     {
-        if (ENVIRONMENT === 'production') {
-            return redirect()->to(base_url('/'));
+        $status = $this->checkEnvironment();
+        if (ENVIRONMENT === 'production' || ((int) ($status['users_count'] ?? 0)) > 0) {
+            throw PageNotFoundException::forPageNotFound();
         }
 
-        $status = $this->checkEnvironment();
-
         return $this->publicTemplate('public/setup', [
-            'pageTitle' => 'Platform Setup — OUTPLAY',
-            'status'    => $status,
+            'pageTitle'  => 'Platform Setup — OUTPLAY',
+            'metaRobots' => 'noindex, nofollow, noarchive',
+            'status'     => $status,
         ]);
     }
 
     public function run()
     {
-        if (ENVIRONMENT !== 'development') {
-            return redirect()->to(base_url('/'))->with('error', 'Web setup is disabled in production.');
+        $status = $this->checkEnvironment();
+        if (ENVIRONMENT !== 'development' || ((int) ($status['users_count'] ?? 0)) > 0) {
+            throw PageNotFoundException::forPageNotFound();
         }
 
         $cfg  = config('Database')->default;

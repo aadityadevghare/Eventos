@@ -44,7 +44,9 @@ class JudgeController extends BaseController
         $judgeRole = $this->roleModel->findByName('judge');
         $now       = date('Y-m-d H:i:s');
         $email     = strtolower(trim((string) $this->request->getPost('email')));
-        $username  = 'judge_' . random_int(100, 999);
+        do {
+            $username = 'judge_' . random_int(1000, 9999);
+        } while ($this->userModel->where('username', $username)->countAllResults() > 0);
 
         $this->db->transStart();
         $judgeId = $this->userModel->createUserWithRole([
@@ -74,7 +76,8 @@ class JudgeController extends BaseController
         $this->db->transComplete();
 
         $this->audit->log('judge.create', 'evaluations', "Generated judge account {$email} ({$username})", 'users', $judgeId);
-        return redirect()->to(base_url('teacher/rubrics'))->with('success', "Judge account created! Username: {$username}");
+        return redirect()->to($this->safeRedirectUrl(base_url('teacher/rubrics')))
+            ->with('success', "Judge account created! Username: {$username}");
     }
 
     public function assign()
@@ -87,14 +90,17 @@ class JudgeController extends BaseController
             return redirect()->back()->with('error', 'Select a valid judge and submission.');
         }
 
+        $fallbackUrl = base_url('teacher/rubrics');
+        $redirectTo  = $this->safeRedirectUrl($fallbackUrl);
+
         if ($this->judgeAssignmentModel->assignmentExists((int) $sub['round_id'], $judgeId, $subId)) {
-            return redirect()->back()->with('warning', 'Judge is already assigned to this project in this round.');
+            return redirect()->to($redirectTo)->with('warning', 'Judge is already assigned to this project in this round.');
         }
 
         $coiReason = $this->judgeAssignmentModel->checkConflictOfInterest($judgeId, $subId);
         $forceCoi  = (bool) $this->request->getPost('force_coi');
         if ($coiReason !== null && ! $forceCoi) {
-            return redirect()->back()->withInput()->with(
+            return redirect()->to($redirectTo)->with(
                 'error',
                 "Conflict of Interest Guard triggered for {$sub['anonymous_eval_code']}: {$coiReason}. Choose another judge or tick 'Override COI Check' if verified impartial."
             );
@@ -110,7 +116,14 @@ class JudgeController extends BaseController
             'assigned_at'       => date('Y-m-d H:i:s'),
         ]);
 
-        $this->notifier->send($judgeId, 'New Anonymous Project Assigned', 'Project ' . $sub['anonymous_eval_code'] . ' has been assigned to you for evaluation.', 'evaluation', (int) $sub['event_id'], '/judge/evaluations');
+        $this->notifier->send(
+            $judgeId,
+            'New Anonymous Project Assigned',
+            'Project ' . $sub['anonymous_eval_code'] . ' has been assigned to you for blind evaluation.',
+            'evaluation',
+            (int) $sub['event_id'],
+            '/judge/evaluations'
+        );
         $this->audit->log(
             $coiReason ? 'judge.assign_coi_override' : 'judge.assign',
             'evaluations',
@@ -118,21 +131,47 @@ class JudgeController extends BaseController
         );
 
         $msg = 'Judge assigned to anonymous project ' . $sub['anonymous_eval_code'] . '.';
-        return redirect()->to(base_url('teacher/rubrics'))->with($coiReason ? 'warning' : 'success', $coiReason ? "{$msg} (Note: {$coiReason} overridden)" : $msg);
+        return redirect()->to($redirectTo)->with($coiReason ? 'warning' : 'success', $coiReason ? "{$msg} (Note: {$coiReason} overridden)" : $msg);
+    }
+
+    public function unassign(int $assignmentId)
+    {
+        $redirectTo = $this->safeRedirectUrl(base_url('teacher/rubrics'));
+        $assign     = $this->judgeAssignmentModel->findWithLockAndSubmission($assignmentId);
+
+        if (! $assign) {
+            return redirect()->to($redirectTo)->with('error', 'Judge assignment record not found.');
+        }
+
+        if ($assign['assignment_status'] === 'submitted' || (int) ($assign['is_locked'] ?? 0) === 1) {
+            $this->audit->log('judge.unassign_blocked', 'security', "Blocked removal of locked evaluation assignment #{$assignmentId}", 'judge_assignments', $assignmentId);
+            return redirect()->to($redirectTo)->with('error', 'Cannot remove a judge assignment after the evaluation has been submitted and locked.');
+        }
+
+        $this->db->transStart();
+        $this->db->table('evaluation_scores')->where('assignment_id', $assignmentId)->delete();
+        $this->db->table('evaluation_feedback')->where('assignment_id', $assignmentId)->delete();
+        $this->db->table('evaluation_locks')->where('assignment_id', $assignmentId)->delete();
+        $this->judgeAssignmentModel->delete($assignmentId);
+        $this->db->transComplete();
+
+        $this->audit->log('judge.unassign', 'evaluations', "Removed judge assignment #{$assignmentId} ({$assign['judge_name']} from {$assign['anonymous_eval_code']})");
+        return redirect()->to($redirectTo)->with('success', "Removed pending assignment for {$assign['judge_name']} ({$assign['anonymous_eval_code']}).");
     }
 
     public function autoAssignRound()
     {
-        $roundId = (int) $this->request->getPost('round_id');
-        $round   = $this->roundModel->find($roundId);
+        $roundId    = (int) $this->request->getPost('round_id');
+        $redirectTo = $this->safeRedirectUrl(base_url('teacher/rubrics'));
+        $round      = $this->roundModel->find($roundId);
         if (! $round) {
-            return redirect()->back()->with('error', 'Select a valid round.');
+            return redirect()->to($redirectTo)->with('error', 'Select a valid round.');
         }
 
         $judges = $this->userModel->getActiveJudgesIds();
         $subs   = $this->submissionModel->getByRound($roundId);
         if ($judges === [] || $subs === []) {
-            return redirect()->back()->with('error', 'Need at least one active judge and one submission in this round.');
+            return redirect()->to($redirectTo)->with('error', 'Need at least one active judge and one submission in this round.');
         }
 
         $reqJudges       = min(count($judges), max(1, (int) $round['judges_required']));
@@ -140,6 +179,7 @@ class JudgeController extends BaseController
         $added           = 0;
         $coiAvoidedCount = 0;
         $jIdx            = 0;
+        $judgeNotifCodes = [];
 
         foreach ($subs as $sub) {
             $nonConflicting = [];
@@ -168,13 +208,25 @@ class JudgeController extends BaseController
                         'assignment_status' => 'assigned',
                         'assigned_at'       => $now,
                     ]);
+                    $judgeNotifCodes[$jid][] = (string) $sub['anonymous_eval_code'];
                     $added++;
                 }
             }
             $jIdx++;
         }
 
+        foreach ($judgeNotifCodes as $jid => $codes) {
+            $this->notifier->send(
+                (int) $jid,
+                'Blind Evaluation Assigned (' . count($codes) . ')',
+                'Assigned anonymous project(s): ' . implode(', ', $codes),
+                'evaluation',
+                (int) $round['event_id'],
+                '/judge/evaluations'
+            );
+        }
+
         $this->audit->log('judge.auto_assign', 'evaluations', "Auto-assigned {$added} judge-project pairs for round #{$roundId} (COI conflicts avoided: {$coiAvoidedCount})");
-        return redirect()->to(base_url('teacher/rubrics'))->with('success', "Auto-assignment complete: {$added} new evaluation assignments created (Conflict-of-Interest guard avoided {$coiAvoidedCount} same-college pairing(s)).");
+        return redirect()->to($redirectTo)->with('success', "Auto-assignment complete: {$added} new evaluation assignments created (Conflict-of-Interest guard avoided {$coiAvoidedCount} same-college pairing(s)).");
     }
 }

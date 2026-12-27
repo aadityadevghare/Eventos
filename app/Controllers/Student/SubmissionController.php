@@ -6,6 +6,7 @@ use App\Controllers\BaseController;
 use App\Models\EventRoundModel;
 use App\Models\ProjectSubmissionModel;
 use App\Models\RegistrationModel;
+use App\Models\UserModel;
 use App\Services\FileUploadService;
 use App\Services\SubmissionIntegrityService;
 use CodeIgniter\HTTP\RequestInterface;
@@ -74,6 +75,10 @@ class SubmissionController extends BaseController
         $reg = $this->registrationModel->findStudentActiveRegistration($eventId, $userId);
         if (! $reg) {
             return redirect()->back()->with('error', 'You are not registered for the selected event.');
+        }
+
+        if ($reg['approval_status'] === 'rejected') {
+            return redirect()->back()->with('error', 'Your registration for this event was rejected. Contact event coordinators before submitting.');
         }
 
         $round = $this->roundModel->findByEventAndId($eventId, $roundId);
@@ -212,6 +217,16 @@ class SubmissionController extends BaseController
 
         $this->audit->log('submission.save', 'submissions', "Saved submission #{$subId} v{$newVersion}", 'project_submissions', $subId);
         $this->notifier->send($userId, 'Submission Recorded (v' . $newVersion . ')', 'Project "' . $title . '" was saved for ' . $round['round_name'] . '.', 'success', $eventId, '/student/submissions');
+
+        $oversightIds = (new UserModel($this->db))->getEventOversightRecipients($eventId);
+        $this->notifier->sendBulk(
+            $oversightIds,
+            'Project Submitted: Ready for Judge Assignment',
+            'Project "' . $title . '" (' . $round['round_name'] . ', v' . $newVersion . ') was submitted and is ready to be assigned to judges.',
+            'submission',
+            $eventId,
+            '/teacher/workflow?event_id=' . $eventId
+        );
 
         return redirect()->to(base_url('student/submissions'))->with('success', 'Project submission saved (Version ' . $newVersion . ').');
     }

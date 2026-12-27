@@ -10,9 +10,12 @@
                     <h4 class="fw-bold mb-1"><?= esc($event['title']) ?></h4>
                     <div class="small text-muted"><?= esc($event['college_name'] ?? '') ?> &middot; <?= esc($event['venue']) ?></div>
                 </div>
-                <?php if (has_permission('events.edit')): ?>
-                    <a href="<?= base_url('teacher/events/edit/' . $event['id']) ?>" class="btn btn-sm btn-outline-primary"><i class="bi bi-pencil me-1"></i>Edit Event</a>
-                <?php endif; ?>
+                <div class="d-flex flex-wrap gap-2">
+                    <a href="<?= base_url('teacher/workflow?event_id=' . (int) $event['id']) ?>" class="btn btn-sm btn-primary"><i class="bi bi-diagram-3-fill me-1"></i>Workflow Pipeline</a>
+                    <?php if (has_permission('events.edit')): ?>
+                        <a href="<?= base_url('teacher/events/edit/' . $event['id']) ?>" class="btn btn-sm btn-outline-primary"><i class="bi bi-pencil me-1"></i>Edit Event</a>
+                    <?php endif; ?>
+                </div>
             </div>
             <p class="small text-secondary mt-2 mb-3"><?= esc($event['description']) ?></p>
             <?php if (has_permission('events.status')): ?>

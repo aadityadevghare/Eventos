@@ -4,7 +4,9 @@ namespace App\Controllers\Teacher;
 
 use App\Controllers\BaseController;
 use App\Models\EventModel;
+use App\Models\JudgeAssignmentModel;
 use App\Models\ProjectSubmissionModel;
+use App\Models\UserModel;
 use App\Services\SubmissionIntegrityService;
 use CodeIgniter\HTTP\RequestInterface;
 use CodeIgniter\HTTP\ResponseInterface;
@@ -14,12 +16,16 @@ class SubmissionController extends BaseController
 {
     protected EventModel $eventModel;
     protected ProjectSubmissionModel $submissionModel;
+    protected JudgeAssignmentModel $judgeAssignmentModel;
+    protected UserModel $userModel;
 
     public function initController(RequestInterface $request, ResponseInterface $response, LoggerInterface $logger)
     {
         parent::initController($request, $response, $logger);
-        $this->eventModel      = new EventModel($this->db);
-        $this->submissionModel = new ProjectSubmissionModel($this->db);
+        $this->eventModel           = new EventModel($this->db);
+        $this->submissionModel      = new ProjectSubmissionModel($this->db);
+        $this->judgeAssignmentModel = new JudgeAssignmentModel($this->db);
+        $this->userModel            = new UserModel($this->db);
     }
 
     public function index(): string
@@ -35,15 +41,33 @@ class SubmissionController extends BaseController
             $filesMap[(int) $s['id']] = $this->submissionModel->getFilesForSubmission((int) $s['id']);
         }
 
+        $judges                  = $this->userModel->getJudgesWithWorkload();
+        $submissionIds           = array_map(static fn ($s) => (int) $s['id'], $submissions);
+        $assignmentsBySubmission = $this->judgeAssignmentModel->getAssignmentsBySubmissionIds($submissionIds);
+        $coiMap                  = [];
+        foreach ($submissions as $s) {
+            $sid = (int) $s['id'];
+            foreach ($judges as $j) {
+                $jid = (int) $j['id'];
+                $coi = $this->judgeAssignmentModel->checkConflictOfInterest($jid, $sid);
+                if ($coi !== null) {
+                    $coiMap[$sid][$jid] = $coi;
+                }
+            }
+        }
+
         return $this->appTemplate('teacher/submissions', [
-            'pageTitle'     => 'Submissions, Duplicate & Integrity Monitor',
-            'pageSubtitle'  => 'Inspect submissions, manage deadline locks, review duplicate flags, and check post-deadline commits',
-            'events'        => $events,
-            'submissions'   => $submissions,
-            'duplicates'    => $duplicates,
-            'flags'         => $flags,
-            'filesMap'      => $filesMap,
-            'activeEventId' => $eventId,
+            'pageTitle'               => 'Submissions, Integrity & Judge Assignment',
+            'pageSubtitle'            => 'Inspect submissions, manage deadline locks, review duplicates, and assign projects to blind judges',
+            'events'                  => $events,
+            'submissions'             => $submissions,
+            'duplicates'              => $duplicates,
+            'flags'                   => $flags,
+            'filesMap'                => $filesMap,
+            'judges'                  => $judges,
+            'assignmentsBySubmission' => $assignmentsBySubmission,
+            'coiMap'                  => $coiMap,
+            'activeEventId'           => $eventId,
         ]);
     }
 

@@ -143,4 +143,42 @@ class PlatformSecurityAndWorkflowTest extends CIUnitTestCase
         $catCount = $db->table('event_categories')->countAllResults();
         $this->assertGreaterThanOrEqual(3, $catCount);
     }
+
+    // =========================================================================
+    // SECTION 6: SEO, AEO, AUTHOR CREDITS & CODE CONCEALMENT
+    // =========================================================================
+    public function testSeoAeoAuthorCreditsAndConcealment(): void
+    {
+        $home = $this->get('/');
+        $home->assertOK();
+        $html = $home->getBody();
+
+        $this->assertStringContainsString('AADITYA SANTOSH DEVGHARE', $html);
+        $this->assertStringContainsString('SONAL KAMLESH TRIPATHI', $html);
+        $this->assertStringContainsString('application/ld+json', $html);
+        $this->assertStringContainsString('SoftwareApplication', $html);
+        $this->assertStringContainsString('FAQPage', $html);
+        $this->assertStringContainsString('rel="canonical"', $html);
+        $this->assertStringNotContainsString('secretStaffTrigger', $html);
+        $this->assertStringNotContainsString('secretSuperTrigger', $html);
+        $this->assertStringNotContainsString('Hidden Portal Entry Triggers', $html);
+        $this->assertStringNotContainsString('debugbar_loader', $html);
+        $this->assertStringNotContainsString('<!-- SECTION', $html);
+
+        $robots = $this->get('/robots.txt');
+        $robots->assertOK();
+        $this->assertStringContainsString('Disallow: /super-vault-login', $robots->getBody());
+        $this->assertStringContainsString('Disallow: /staff-portal-login', $robots->getBody());
+        $this->assertStringContainsString('Sitemap:', $robots->getBody());
+
+        $sitemap = $this->get('/sitemap.xml');
+        $sitemap->assertOK();
+        $this->assertStringContainsString('<urlset', $sitemap->getBody());
+        $this->assertStringContainsString('/verify-certificate', $sitemap->getBody());
+
+        $llms = $this->get('/llms.txt');
+        $llms->assertOK();
+        $this->assertStringContainsString('AADITYA SANTOSH DEVGHARE', $llms->getBody());
+        $this->assertStringContainsString('SONAL KAMLESH TRIPATHI', $llms->getBody());
+    }
 }

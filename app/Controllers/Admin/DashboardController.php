@@ -50,6 +50,10 @@ class DashboardController extends BaseController
             'participants'  => $this->registrationModel->countApproved(),
             'certificates'  => $this->certificateModel->countValid(),
             'passes'        => $this->passModel->countActivePasses(),
+            'core_members'  => $this->db->tableExists('core_members') ? (int) $this->db->table('core_members')->where('is_active', 1)->countAllResults() : 0,
+            'core_tasks'    => $this->db->tableExists('core_tasks') ? (int) $this->db->table('core_tasks')->countAllResults() : 0,
+            'meetings_live' => $this->db->tableExists('meetings') ? (int) $this->db->table('meetings')->where('status !=', 'ended')->countAllResults() : 0,
+            'report_fmts'   => $this->db->tableExists('report_formats') ? (int) $this->db->table('report_formats')->countAllResults() : 0,
         ];
 
         return $this->appTemplate('admin/dashboard', [

@@ -2,6 +2,14 @@
 $isEditorialHome = (($page ?? '') === 'public/home');
 $uriPath         = trim((string) service('uri')->getPath(), '/');
 $isNavActive     = static fn (string $prefix): string => str_starts_with($uriPath, trim($prefix, '/')) ? ' active' : '';
+$seoTitle        = $isEditorialHome
+    ? 'OUTPLAY — Competitions, Hackathons & Events Platform'
+    : esc(str_replace('Drishya EventOS', 'OUTPLAY', (string) ($pageTitle ?? 'OUTPLAY'))) . ' — OUTPLAY';
+$seoDesc         = trim((string) ($metaDescription ?? 'OUTPLAY — Competition, Hackathon Evaluation & Automation Platform with anonymous blind judging, 3D laboratory seat allocation, and verifiable QR credentials.'));
+$seoKeywords     = trim((string) ($metaKeywords ?? 'OUTPLAY, hackathons, coding competitions, blind evaluation, 3D lab allocation, QR passes, digital certificates'));
+$seoRobots       = trim((string) ($metaRobots ?? ($isEditorialHome ? 'index, follow, max-image-preview:large' : 'noindex, nofollow, noarchive')));
+$seoCanonical    = trim((string) ($canonicalUrl ?? current_url()));
+$seoOgImage      = trim((string) ($ogImage ?? base_url('assets/img/outplay/hero-code-sprint.jpg')));
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -10,7 +18,26 @@ $isNavActive     = static fn (string $prefix): string => str_starts_with($uriPat
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="<?= csrf_hash() ?>">
     <meta name="base-url" content="<?= base_url() ?>">
-    <title><?= $isEditorialHome ? 'OUTPLAY — Competitions, Hackathons &amp; Events Platform' : esc(str_replace('Drishya EventOS', 'OUTPLAY', (string) ($pageTitle ?? 'OUTPLAY'))) ?></title>
+    <meta name="author" content="AADITYA SANTOSH DEVGHARE, SONAL KAMLESH TRIPATHI">
+    <meta name="description" content="<?= esc($seoDesc) ?>">
+    <meta name="keywords" content="<?= esc($seoKeywords) ?>">
+    <meta name="robots" content="<?= esc($seoRobots) ?>">
+    <link rel="canonical" href="<?= esc($seoCanonical) ?>">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="OUTPLAY">
+    <meta property="og:locale" content="en_IN">
+    <meta property="og:title" content="<?= $seoTitle ?>">
+    <meta property="og:description" content="<?= esc($seoDesc) ?>">
+    <meta property="og:url" content="<?= esc($seoCanonical) ?>">
+    <meta property="og:image" content="<?= esc($seoOgImage) ?>">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="<?= $seoTitle ?>">
+    <meta name="twitter:description" content="<?= esc($seoDesc) ?>">
+    <meta name="twitter:image" content="<?= esc($seoOgImage) ?>">
+    <title><?= $seoTitle ?></title>
+    <?php if (! empty($structuredData) && is_array($structuredData)): ?>
+    <script type="application/ld+json"><?= json_encode($structuredData, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
+    <?php endif; ?>
     <link rel="icon" type="image/svg+xml" href="<?= base_url('favicon.svg') ?>">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>

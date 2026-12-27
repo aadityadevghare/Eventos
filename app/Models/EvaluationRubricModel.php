@@ -91,8 +91,56 @@ class EvaluationRubricModel extends Model
 
     public function getDefaultTemplateId(): ?int
     {
-        $row = $this->db->table($this->table)->where('is_template', 1)->get()->getRowArray();
-        return isset($row['id']) ? (int) $row['id'] : null;
+        $row = $this->db->table($this->table)
+            ->orderBy('is_template', 'DESC')
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getRowArray();
+
+        if (isset($row['id'])) {
+            return (int) $row['id'];
+        }
+
+        // Auto-create standard template if no rubrics exist yet so judges are never blocked
+        $firstUser = $this->db->table('users')->select('id')->orderBy('id', 'ASC')->limit(1)->get()->getRowArray();
+        if (! $firstUser) {
+            return null;
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $this->db->table($this->table)->insert([
+            'event_id'        => null,
+            'title'           => 'Standard Hackathon & Innovation Evaluation Rubric',
+            'description'     => 'Default 100-point rubric balancing innovation, technical execution, usability, feasibility, and pitch clarity.',
+            'is_template'     => 1,
+            'total_max_marks' => 100.00,
+            'created_by'      => (int) $firstUser['id'],
+            'created_at'      => $now,
+            'updated_at'      => $now,
+        ]);
+        $rubricId = (int) $this->db->insertID();
+
+        foreach ([
+            ['Innovation & Originality',      25.00, 1],
+            ['Technical Architecture & Code', 25.00, 2],
+            ['Problem Solving & Feasibility', 20.00, 3],
+            ['UI / UX & Usability',           15.00, 4],
+            ['Presentation & Demo Clarity',   15.00, 5],
+        ] as [$cName, $cMax, $sort]) {
+            $this->db->table('rubric_criteria')->insert([
+                'rubric_id'         => $rubricId,
+                'criterion_name'    => $cName,
+                'description'       => $cName . ' evaluation benchmark',
+                'scoring_guideline' => 'Score up to ' . (int) $cMax . ' marks based on verified demonstration.',
+                'max_marks'         => $cMax,
+                'weightage'         => $cMax,
+                'sort_order'        => $sort,
+                'created_at'        => $now,
+                'updated_at'        => $now,
+            ]);
+        }
+
+        return $rubricId;
     }
 
     public function getAllOrderedForSelect(): array

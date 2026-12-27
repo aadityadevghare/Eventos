@@ -512,6 +512,49 @@ class ChatbotOllamaImageAndLanguageTest extends CIUnitTestCase
         $this->assertStringContainsString('TechForge', (string) $res['reply']);
     }
 
+    public function testMarathiAutoDetectionLocksMarathiPromptAndPreservesScript(): void
+    {
+        try {
+            $db = Database::connect('default');
+            $db->initialize();
+        } catch (\Throwable $e) {
+            $this->markTestSkipped('MySQL unavailable: ' . $e->getMessage());
+            return;
+        }
+
+        $capturedSystem = '';
+        $ai = new AIProviderService([
+            'provider'        => 'ollama',
+            'ollama_base_url' => 'http://127.0.0.1:11434',
+            'ollama_model'    => 'llama3.2',
+        ], static function (string $url, string $body) use (&$capturedSystem): array {
+            $decoded        = json_decode($body, true);
+            $capturedSystem = (string) ($decoded['messages'][0]['content'] ?? '');
+            return [
+                'status' => 200,
+                'error'  => '',
+                'body'   => json_encode([
+                    'model'   => 'llama3.2',
+                    'message' => [
+                        'role'    => 'assistant',
+                        'content' => json_encode([
+                            'mode'         => 'general',
+                            'direct_reply' => 'नमस्कार! मी तुमची मदत करायला तयार आहे.',
+                        ], JSON_UNESCAPED_UNICODE),
+                    ],
+                ], JSON_UNESCAPED_UNICODE),
+            ];
+        });
+
+        $assistant = $this->buildAssistant($ai, $db);
+        $res       = $assistant->handleMessage('तुमच्या स्पर्धा बद्दल माहिती आहे का?', null, 'phpunit_mr_auto', $this->presidentActor(), 'auto');
+        $this->trackCleanup($db, $res);
+
+        $this->assertTrue($res['ok']);
+        $this->assertStringContainsString('LOCKED OUTPUT LANGUAGE: Marathi', $capturedSystem);
+        $this->assertStringContainsString('नमस्कार', (string) $res['reply']);
+    }
+
     private function buildAssistant(AIProviderService $ai, $db): ChatbotAssistantService
     {
         $perm    = new ChatPermissionService();

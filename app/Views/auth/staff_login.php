@@ -1,6 +1,3 @@
-<!-- ========================================================================= -->
-<!-- PAGE 2: CORE MEMBERS & ORGANIZING TEAM LOGIN PORTAL                       -->
-<!-- ========================================================================= -->
 <div class="container py-5">
     <div class="row justify-content-center">
         <div class="col-md-7 col-lg-5">

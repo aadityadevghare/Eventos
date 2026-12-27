@@ -1,7 +1,7 @@
         </main>
 
         <footer class="px-4 py-3 border-top bg-white text-muted small d-flex flex-wrap justify-content-between align-items-center gap-2">
-            <span class="d-inline-flex align-items-center gap-2"><strong class="op-wordmark op-wordmark-sm"><span class="op-word-out">OUT</span><span class="op-word-play">PLAY</span></strong> <span>— Competition, Hackathon Evaluation &amp; Automation Platform</span></span>
+            <span class="d-inline-flex flex-wrap align-items-center gap-2"><strong class="op-wordmark op-wordmark-sm"><span class="op-word-out">OUT</span><span class="op-word-play">PLAY</span></strong> <span>&mdash; Authors: AADITYA SANTOSH DEVGHARE &amp; SONAL KAMLESH TRIPATHI</span></span>
             <span>Role: <?= esc($user['role_display'] ?? 'User') ?></span>
         </footer>
     </div>
@@ -25,7 +25,7 @@ if (typeof Chart !== 'undefined') {
     Chart.defaults.plugins.tooltip.borderWidth = 1;
 }
 </script>
-<script src="<?= base_url('assets/js/app.js?v=6') ?>"></script>
+<script src="<?= base_url('assets/js/app.js?v=8') ?>"></script>
 <?= $extraScripts ?? '' ?>
 </body>
 </html>

@@ -101,3 +101,28 @@
         </div>
     </div>
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const evSel = document.getElementById('subEventSel');
+    const rdSel = document.getElementById('subRoundSel');
+    if (!evSel || !rdSel) return;
+
+    const filterRounds = () => {
+        const eid = evSel.value;
+        let firstVisible = null;
+        [...rdSel.options].forEach((opt) => {
+            const match = opt.getAttribute('data-event') === eid;
+            opt.hidden = !match;
+            opt.disabled = !match;
+            if (match && !firstVisible) firstVisible = opt;
+        });
+        if (rdSel.selectedOptions[0]?.hidden && firstVisible) {
+            firstVisible.selected = true;
+        }
+    };
+
+    evSel.addEventListener('change', filterRounds);
+    filterRounds();
+});
+</script>

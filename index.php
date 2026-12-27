@@ -37,6 +37,13 @@ if (getcwd() . DIRECTORY_SEPARATOR !== FCPATH) {
     chdir(FCPATH);
 }
 
+if (function_exists('header_remove')) {
+    @header_remove('X-Powered-By');
+}
+@header('X-Content-Type-Options: nosniff');
+@header('X-Frame-Options: SAMEORIGIN');
+@header('Referrer-Policy: strict-origin-when-cross-origin');
+
 /*
  *---------------------------------------------------------------
  * BOOTSTRAP THE APPLICATION

@@ -446,4 +446,247 @@
             fab?.click();
         });
     });
+
+    // 8. Interactive 3D Magnetic Tilt & Click-to-Spotlight Swap on Hero Cards
+    if (!prefersReducedMotion) {
+        document.querySelectorAll('.op-hero-tilt').forEach((card) => {
+            card.addEventListener('pointermove', (ev) => {
+                if (ev.pointerType !== 'mouse') return;
+                const r = card.getBoundingClientRect();
+                const rx = ((ev.clientY - r.top) / r.height - 0.5) * -9;
+                const ry = ((ev.clientX - r.left) / r.width - 0.5) * 9;
+                card.style.transform = `perspective(900px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
+            });
+            card.addEventListener('pointerleave', () => {
+                card.style.transform = '';
+            });
+        });
+    }
+
+    const mainCard = document.querySelector('#opHeroCollage .op-collage-main');
+    if (mainCard) {
+        let mainTagEl = mainCard.querySelector('.op-collage-tag');
+        let mainTitleEl = mainCard.querySelector('.op-collage-title');
+        let mainImgEl = mainCard.querySelector('img');
+        document.querySelectorAll('.op-collage-swap').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const bImg = btn.querySelector('img');
+                const bLbl = btn.querySelector('.op-float-label');
+                if (!mainImgEl || !bImg || !mainTitleEl || !mainTagEl || !bLbl) return;
+
+                const prevSrc = mainImgEl.src;
+                const prevAlt = mainImgEl.alt;
+                const prevTitle = mainTitleEl.textContent;
+                const prevTag = mainTagEl.textContent;
+
+                mainImgEl.src = bImg.src;
+                mainImgEl.alt = bImg.alt;
+                mainTitleEl.textContent = bLbl.textContent;
+                mainTagEl.textContent = btn.getAttribute('data-tag') || 'TRACK SPOTLIGHT';
+
+                bImg.src = prevSrc;
+                bImg.alt = prevAlt;
+                bLbl.textContent = prevTitle;
+                btn.setAttribute('data-tag', prevTag);
+            });
+        });
+    }
+
+    // 9. Interactive Playground Tabs (3D Lab Seats | Blind Rubric | QR Pass)
+    const simTabs = document.querySelectorAll('[data-sim-tab]');
+    const simPanels = document.querySelectorAll('[data-sim-panel]');
+    simTabs.forEach((tab) => {
+        tab.addEventListener('click', () => {
+            const target = tab.getAttribute('data-sim-tab');
+            simTabs.forEach((t) => {
+                const active = t === tab;
+                t.classList.toggle('is-active', active);
+                t.setAttribute('aria-selected', active ? 'true' : 'false');
+            });
+            simPanels.forEach((p) => {
+                p.classList.toggle('d-none', p.getAttribute('data-sim-panel') !== target);
+            });
+        });
+    });
+
+    // 9A. Interactive Lab Seat Allocator
+    const labGridEl = document.getElementById('opSimLabGrid');
+    if (labGridEl) {
+        const seatOrder = [
+            'A1', 'A2', 'A3', 'A4', 'A5',
+            'B1', 'B2', 'B3', 'B4', 'B5',
+            'C1', 'C2', 'C3', 'C4', 'C5',
+        ];
+        const cycle = ['free', 'team', 'judge', 'off'];
+        const seatState = seatOrder.map((code, idx) => ({
+            code,
+            status: idx < 3 ? 'team' : (idx === 12 ? 'judge' : (idx === 9 ? 'off' : 'free')),
+            label: idx < 3 ? 'Alpha' : (idx === 12 ? 'Judge #1' : (idx === 9 ? 'Offline' : 'Open')),
+        }));
+
+        const renderLab = (noteText = '') => {
+            labGridEl.innerHTML = '';
+            let free = 0, team = 0, judge = 0, off = 0;
+
+            seatState.forEach((seat, idx) => {
+                if (seat.status === 'free') free++;
+                if (seat.status === 'team') team++;
+                if (seat.status === 'judge') judge++;
+                if (seat.status === 'off') off++;
+
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = `op-lab-seat is-${seat.status}`;
+                const icon = seat.status === 'judge' ? 'bi-person-badge' : (seat.status === 'off' ? 'bi-slash-circle' : 'bi-pc-display');
+                btn.innerHTML = `<i class="bi ${icon}"></i><span class="op-seat-code">${seat.code}</span><span class="op-seat-tag">${seat.label}</span>`;
+                btn.addEventListener('click', () => {
+                    const nextStatus = cycle[(cycle.indexOf(seat.status) + 1) % cycle.length];
+                    seat.status = nextStatus;
+                    seat.label = nextStatus === 'free' ? 'Open' : (nextStatus === 'team' ? `Squad ${idx + 1}` : (nextStatus === 'judge' ? 'Judge' : 'Offline'));
+                    renderLab(`Updated seat <strong>${seat.code}</strong> → <strong>${seat.label}</strong>.`);
+                });
+                labGridEl.appendChild(btn);
+            });
+
+            document.getElementById('opLabFreeCount').textContent = String(free);
+            document.getElementById('opLabTeamCount').textContent = String(team);
+            document.getElementById('opLabJudgeCount').textContent = String(judge);
+            document.getElementById('opLabOffCount').textContent = String(off);
+            if (noteText) {
+                const ins = document.getElementById('opLabInspector');
+                if (ins) ins.innerHTML = noteText;
+            }
+        };
+
+        renderLab();
+
+        document.getElementById('opLabAutoBtn')?.addEventListener('click', () => {
+            const squads = ['Alpha', 'Alpha', 'Alpha', 'Nova', 'Nova', 'Nova', 'Spark', 'Spark', 'Spark'];
+            let si = 0;
+            let ji = 1;
+            seatState.forEach((seat, idx) => {
+                if (idx === 9 || idx === 14) {
+                    seat.status = 'off';
+                    seat.label = 'Offline';
+                } else if (idx === 12 || idx === 13) {
+                    seat.status = 'judge';
+                    seat.label = `Judge #${ji++}`;
+                } else if (si < squads.length) {
+                    seat.status = 'team';
+                    seat.label = squads[si++];
+                } else {
+                    seat.status = 'free';
+                    seat.label = 'Open';
+                }
+            });
+            renderLab('<strong>Auto-Allocated:</strong> 3 hackathon squads &amp; 2 judges placed with zero seat collisions.');
+        });
+
+        document.getElementById('opLabResetBtn')?.addEventListener('click', () => {
+            seatState.forEach((s) => { s.status = 'free'; s.label = 'Open'; });
+            renderLab('Cleared all workstations in Lab CS204. Click any desk to reassign manually.');
+        });
+    }
+
+    // 9B. Interactive Blind Judging & Lock Audit Simulator
+    const rngIds = ['opRngInnov', 'opRngTech', 'opRngUx', 'opRngFeas'];
+    const rngInputs = rngIds.map((id) => document.getElementById(id)).filter(Boolean);
+    if (rngInputs.length === 4) {
+        let locked = false;
+        const judge2El = document.getElementById('opJudge2Toggle');
+        const arcEl = document.getElementById('opScoreArc');
+        const totalEl = document.getElementById('opScoreTotal');
+        const tierEl = document.getElementById('opScoreTier');
+        const auditEl = document.getElementById('opAuditLogBox');
+        const lockBtn = document.getElementById('opLockScoreBtn');
+
+        const recalcScore = () => {
+            const vals = rngInputs.map((el) => parseInt(el.value || '0', 10));
+            document.getElementById('opValInnov').textContent = String(vals[0]);
+            document.getElementById('opValTech').textContent = String(vals[1]);
+            document.getElementById('opValUx').textContent = String(vals[2]);
+            document.getElementById('opValFeas').textContent = String(vals[3]);
+
+            const raw = vals.reduce((a, b) => a + b, 0);
+            const finalScore = judge2El?.checked ? Math.round(((raw + 91) / 2) * 10) / 10 : raw;
+            if (totalEl) totalEl.textContent = String(finalScore);
+
+            if (arcEl) {
+                const circ = 314.16;
+                arcEl.style.strokeDashoffset = (circ * (1 - Math.min(100, finalScore) / 100)).toFixed(2);
+            }
+            if (tierEl) {
+                tierEl.textContent = finalScore >= 85
+                    ? '1st Place Pace · Top Qualified'
+                    : (finalScore >= 70 ? 'Round Qualified · Contender' : 'Needs Review · Below Cutoff');
+            }
+        };
+
+        rngInputs.forEach((el) => el.addEventListener('input', recalcScore));
+        judge2El?.addEventListener('change', recalcScore);
+        recalcScore();
+
+        lockBtn?.addEventListener('click', () => {
+            locked = !locked;
+            rngInputs.forEach((el) => { el.disabled = locked; });
+            if (judge2El) judge2El.disabled = locked;
+            const nowIst = new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
+            if (locked) {
+                lockBtn.innerHTML = '<i class="bi bi-unlock-fill"></i> Reopen Evaluation (Demo)';
+                if (auditEl) {
+                    auditEl.innerHTML = `<span class="text-success fw-bold">LOCKED</span> &bull; Score <strong>${totalEl?.textContent}/100</strong> hashed at ${nowIst} IST. Editing disabled without coordinator audit reason.`;
+                }
+            } else {
+                lockBtn.innerHTML = '<i class="bi bi-lock-fill"></i> Lock Evaluation &amp; Record Audit';
+                if (auditEl) {
+                    auditEl.innerHTML = `Status: <strong>Reopened (${nowIst} IST)</strong> &mdash; Adjust criteria sliders to test backend aggregation.`;
+                }
+            }
+        });
+    }
+
+    // 9C. Interactive Live QR Pass & Credential Preview
+    const passNameIn = document.getElementById('opPassNameInput');
+    const passTeamIn = document.getElementById('opPassTeamInput');
+    const passTierIn = document.getElementById('opPassTierSelect');
+    const passQrBox = document.getElementById('opPassQrSvg');
+    if (passNameIn && passTeamIn && passTierIn && passQrBox) {
+        const updatePassCard = () => {
+            const nameVal = (passNameIn.value || 'Participant').trim();
+            const teamVal = (passTeamIn.value || 'OUTPLAY Squad').trim();
+            const tierVal = passTierIn.value || 'EVENT ENTRY PASS';
+
+            document.getElementById('opPassNameOut').textContent = nameVal;
+            document.getElementById('opPassTeamOut').textContent = teamVal;
+            document.getElementById('opPassBadge').textContent = tierVal;
+
+            const seedStr = `${nameVal}|${teamVal}|${tierVal}`;
+            let hash = 2166136261;
+            for (let i = 0; i < seedStr.length; i++) {
+                hash ^= seedStr.charCodeAt(i);
+                hash = Math.imul(hash, 16777619);
+            }
+            const hexUid = ((hash >>> 0).toString(16).toUpperCase()).padStart(6, '0').slice(0, 6);
+            document.getElementById('opPassUidOut').textContent = `OP-2026-${hexUid}`;
+
+            // Deterministic crisp vector QR pattern SVG
+            const cells = 9;
+            let rects = '';
+            for (let r = 0; r < cells; r++) {
+                for (let c = 0; c < cells; c++) {
+                    const isCorner = (r < 3 && c < 3) || (r < 3 && c >= cells - 3) || (r >= cells - 3 && c < 3);
+                    const bit = ((hash >> ((r * 3 + c) % 28)) & 1) === 1;
+                    if (isCorner || bit) {
+                        rects += `<rect x="${c * 10 + 5}" y="${r * 10 + 5}" width="8" height="8" rx="1.2" fill="#0B0B10"/>`;
+                    }
+                }
+            }
+            passQrBox.innerHTML = `<svg viewBox="0 0 100 100" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">${rects}</svg>`;
+        };
+
+        passNameIn.addEventListener('input', updatePassCard);
+        passTeamIn.addEventListener('input', updatePassCard);
+        passTierIn.addEventListener('change', updatePassCard);
+        updatePassCard();
+    }
 })();

@@ -38,6 +38,8 @@ class Filters extends BaseFilters
         'role'          => \App\Filters\RoleFilter::class,
         'perm'          => \App\Filters\PermissionFilter::class,
         'guest'         => \App\Filters\GuestFilter::class,
+        'secheaders'    => \App\Filters\SecurityHeadersFilter::class,
+        'ratelimit'     => \App\Filters\RateLimitFilter::class,
     ];
 
     /**
@@ -61,7 +63,6 @@ class Filters extends BaseFilters
         'after' => [
             'pagecache',   // Web Page Caching
             'performance', // Performance Metrics
-            'toolbar',     // Debug Toolbar
         ],
     ];
 
@@ -80,7 +81,7 @@ class Filters extends BaseFilters
             'invalidchars',
         ],
         'after' => [
-            // 'secureheaders',
+            'secheaders',
         ],
     ];
 

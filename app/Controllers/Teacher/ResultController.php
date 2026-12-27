@@ -66,7 +66,7 @@ class ResultController extends BaseController
     public function calculate(int $eventId)
     {
         $res = (new ResultCalculationService($this->db))->calculateForEvent($eventId, $this->currentUserId());
-        return redirect()->to(base_url('teacher/results?event_id=' . $eventId))
+        return redirect()->to($this->safeRedirectUrl(base_url('teacher/results?event_id=' . $eventId)))
             ->with($res['ok'] ? 'success' : 'error', $res['message']);
     }
 
@@ -125,6 +125,7 @@ class ResultController extends BaseController
         $event   = $this->eventModel->find($eventId);
         $this->notifier->sendBulk($userIds, 'Results Published: ' . ($event['title'] ?? 'Event'), 'Official rankings, marks, and judge feedback are now available in your dashboard.', 'result', $eventId, '/student/results');
 
-        return redirect()->to(base_url('teacher/results?event_id=' . $eventId))->with('success', 'Results approved, published, and marks revealed to participants!');
+        return redirect()->to($this->safeRedirectUrl(base_url('teacher/results?event_id=' . $eventId)))
+            ->with('success', 'Results approved, published, and marks revealed to participants! Proceed to Certificates to issue Winner & Participation awards.');
     }
 }

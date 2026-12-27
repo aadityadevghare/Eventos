@@ -5,14 +5,17 @@ use CodeIgniter\Router\RouteCollection;
 /** @var RouteCollection $routes */
 
 // Public Routes
-$routes->get('/', 'Home::index');
+$routes->match(['get', 'head'], '/', 'Home::index');
+$routes->match(['get', 'head'], 'robots.txt', 'SeoController::robots');
+$routes->match(['get', 'head'], 'sitemap.xml', 'SeoController::sitemap');
+$routes->match(['get', 'head'], 'llms.txt', 'SeoController::llms');
 $routes->get('setup', 'SetupController::index');
 $routes->post('setup/run', 'SetupController::run');
 $routes->get('verify-certificate', 'VerificationController::index');
 $routes->get('verify-certificate/(:segment)', 'VerificationController::index/$1');
-$routes->post('validate-email', 'Home::validateEmail');
+$routes->post('validate-email', 'Home::validateEmail', ['filter' => 'ratelimit:30,60']);
 $routes->get('validate-email', 'Home::validateEmail');
-$routes->post('chatbot/ask', 'ChatbotController::ask');
+$routes->post('chatbot/ask', 'ChatbotController::ask', ['filter' => 'ratelimit:30,60']);
 $routes->get('chatbot/history', 'ChatbotController::history');
 $routes->get('chatbot/thread/(:segment)', 'ChatbotController::loadThread/$1');
 $routes->post('chatbot/thread/delete/(:segment)', 'ChatbotController::deleteThread/$1');
@@ -25,27 +28,27 @@ $routes->get('chatbot/report/pdf/(:num)', 'ChatbotController::exportReportPdf/$1
 $routes->group('', ['filter' => 'guest'], static function ($routes) {
     // Page 1: Participant Portal
     $routes->get('login', 'Auth\LoginController::index');
-    $routes->post('login', 'Auth\LoginController::authenticate');
+    $routes->post('login', 'Auth\LoginController::authenticate', ['filter' => 'ratelimit:20,60']);
     $routes->get('register', 'Auth\RegisterController::index');
-    $routes->post('register', 'Auth\RegisterController::store');
+    $routes->post('register', 'Auth\RegisterController::store', ['filter' => 'ratelimit:15,60']);
     $routes->get('verify-email', 'Auth\RegisterController::verifyEmailForm');
-    $routes->post('verify-email', 'Auth\RegisterController::verifyEmailOtp');
-    $routes->post('verify-email/resend', 'Auth\RegisterController::resendEmailOtp');
-    $routes->post('auth/google-verify', 'Auth\RegisterController::googleVerify');
+    $routes->post('verify-email', 'Auth\RegisterController::verifyEmailOtp', ['filter' => 'ratelimit:20,60']);
+    $routes->post('verify-email/resend', 'Auth\RegisterController::resendEmailOtp', ['filter' => 'ratelimit:10,60']);
+    $routes->post('auth/google-verify', 'Auth\RegisterController::googleVerify', ['filter' => 'ratelimit:20,60']);
     $routes->get('forgot-password', 'Auth\PasswordController::forgot');
-    $routes->post('forgot-password', 'Auth\PasswordController::sendReset');
+    $routes->post('forgot-password', 'Auth\PasswordController::sendReset', ['filter' => 'ratelimit:10,60']);
     $routes->get('reset-password', 'Auth\PasswordController::resetForm');
     $routes->get('reset-password/(:segment)', 'Auth\PasswordController::resetForm/$1');
-    $routes->post('reset-password', 'Auth\PasswordController::updatePassword');
+    $routes->post('reset-password', 'Auth\PasswordController::updatePassword', ['filter' => 'ratelimit:15,60']);
 
     // Page 2: Core Members & Organizing Team Portal (Hidden Entry)
     $routes->get('staff-portal-login', 'Auth\LoginController::staffPortal');
-    $routes->post('staff-portal-login', 'Auth\LoginController::authenticateStaff');
+    $routes->post('staff-portal-login', 'Auth\LoginController::authenticateStaff', ['filter' => 'ratelimit:15,60']);
 
     // Page 3: Super Admin Vault Portal (Hidden Entry)
     $routes->get('super-vault-login', 'Auth\LoginController::superAdminPortal');
-    $routes->post('super-vault-login', 'Auth\LoginController::authenticateSuperAdmin');
-    $routes->post('super-vault-login/setup', 'Auth\LoginController::bootstrapSuperAdmin');
+    $routes->post('super-vault-login', 'Auth\LoginController::authenticateSuperAdmin', ['filter' => 'ratelimit:10,60']);
+    $routes->post('super-vault-login/setup', 'Auth\LoginController::bootstrapSuperAdmin', ['filter' => 'ratelimit:5,60']);
 });
 
 // Common Authenticated Routes
@@ -105,6 +108,7 @@ $routes->group('president', ['filter' => ['auth', 'role:college_president,super_
 // Coordinator Workspace & Atomic Operational Endpoints
 $routes->group('teacher', ['filter' => 'auth'], static function ($routes) {
     $routes->get('dashboard', 'Teacher\DashboardController::index', ['filter' => 'role:teacher,college_president,super_admin']);
+    $routes->get('workflow', 'Teacher\WorkflowController::index', ['filter' => 'perm:events.view,events.manage_view,participants.view,submissions.view,rubrics.view,judges.assign,results.view,certificates.view']);
 
     // Events, Rounds, Topics & Rules
     $routes->get('events', 'Teacher\EventController::index', ['filter' => 'perm:events.view,events.create,events.edit,events.delete']);
@@ -145,6 +149,7 @@ $routes->group('teacher', ['filter' => 'auth'], static function ($routes) {
     $routes->post('rubrics/criterion/delete/(:num)', 'Teacher\RubricController::deleteCriterion/$1', ['filter' => 'perm:rubrics.criteria_delete']);
     $routes->post('judges/create', 'Teacher\JudgeController::createJudge', ['filter' => 'perm:judges.create']);
     $routes->post('judges/assign', 'Teacher\JudgeController::assign', ['filter' => 'perm:judges.assign']);
+    $routes->post('judges/unassign/(:num)', 'Teacher\JudgeController::unassign/$1', ['filter' => 'perm:judges.assign']);
     $routes->post('judges/auto-assign', 'Teacher\JudgeController::autoAssignRound', ['filter' => 'perm:judges.auto_assign']);
 
     // Results & Audit
@@ -203,9 +208,23 @@ $routes->get('laboratories/viewer', 'LaboratoryController::viewer', ['filter' =>
 // Certificates Management & Downloads (Every Action Separate)
 $routes->group('certificates', ['filter' => 'auth'], static function ($routes) {
     $routes->get('/', 'CertificateController::index', ['filter' => 'perm:certificates.view,certificates.template_view,certificates.design,certificates.issue,certificates.revoke']);
+    $routes->get('roster/sample-csv', 'CertificateController::downloadSampleCsv', ['filter' => 'perm:certificates.issue,certificates.view']);
+    $routes->post('roster/headings/(:num)', 'CertificateController::saveRosterHeadings/$1', ['filter' => 'perm:certificates.issue,certificates.design']);
+    $routes->post('roster/sync/(:num)', 'CertificateController::syncRoster/$1', ['filter' => 'perm:certificates.issue']);
+    $routes->post('roster/import/(:num)', 'CertificateController::importRoster/$1', ['filter' => 'perm:certificates.issue']);
+    $routes->post('roster/add/(:num)', 'CertificateController::addRosterParticipant/$1', ['filter' => 'perm:certificates.issue']);
+    $routes->post('roster/update/(:num)/(:num)', 'CertificateController::updateRosterParticipant/$1/$2', ['filter' => 'perm:certificates.issue']);
+    $routes->post('roster/delete/(:num)/(:num)', 'CertificateController::deleteRosterParticipant/$1/$2', ['filter' => 'perm:certificates.issue']);
     $routes->post('template/store', 'CertificateController::storeTemplate', ['filter' => 'perm:certificates.design']);
+    $routes->post('template/update/(:num)', 'CertificateController::updateTemplate/$1', ['filter' => 'perm:certificates.design']);
+    $routes->post('template/default/(:num)', 'CertificateController::setDefaultTemplate/$1', ['filter' => 'perm:certificates.design']);
     $routes->get('template/preview/(:num)', 'CertificateController::previewTemplate/$1', ['filter' => 'perm:certificates.preview']);
+    $routes->post('mail-draft/save/(:num)', 'CertificateController::saveMailDraft/$1', ['filter' => 'perm:certificates.issue,certificates.design']);
+    $routes->get('mail-draft/export/(:num)', 'CertificateController::exportMailDraftTxt/$1', ['filter' => 'perm:certificates.issue,certificates.view']);
     $routes->post('generate/(:num)', 'CertificateController::generateForEvent/$1', ['filter' => 'perm:certificates.issue']);
+    $routes->post('regenerate/(:num)', 'CertificateController::regenerateDraftPdfs/$1', ['filter' => 'perm:certificates.issue']);
+    $routes->post('approve-send/(:num)', 'CertificateController::approveAndSend/$1', ['filter' => 'perm:certificates.issue']);
+    $routes->post('approve-one/(:num)', 'CertificateController::approveAndSendOne/$1', ['filter' => 'perm:certificates.issue']);
     $routes->post('revoke/(:num)', 'CertificateController::revoke/$1', ['filter' => 'perm:certificates.revoke']);
 });
 $routes->get('certificates/download/(:num)', 'CertificateController::downloadPdf/$1', ['filter' => 'auth']);
@@ -228,9 +247,48 @@ $routes->group('expenses', ['filter' => 'auth'], static function ($routes) {
     $routes->post('delete/(:num)', 'ExpenseController::delete/$1', ['filter' => 'perm:expenses.delete']);
 });
 
+// Core Committee Hub, Offline Roster Imports & Timeline SLA
+$routes->group('core', ['filter' => 'auth'], static function ($routes) {
+    $routes->get('/', 'CoreCommitteeController::index', ['filter' => 'perm:core.view,core.members_manage,core.tasks_create,core.tasks_update,offline.import']);
+    $routes->post('members/sync/(:num)', 'CoreCommitteeController::syncMembers/$1', ['filter' => 'perm:core.members_manage']);
+    $routes->post('members/add/(:num)', 'CoreCommitteeController::addMember/$1', ['filter' => 'perm:core.members_manage']);
+    $routes->post('members/create-login/(:num)', 'CoreCommitteeController::createMemberLogin/$1', ['filter' => 'perm:core.members_manage']);
+    $routes->post('members/delete/(:num)', 'CoreCommitteeController::deleteMember/$1', ['filter' => 'perm:core.members_manage']);
+    $routes->post('tasks/create/(:num)', 'CoreCommitteeController::createTask/$1', ['filter' => 'perm:core.tasks_create']);
+    $routes->post('tasks/load-common/(:num)', 'CoreCommitteeController::loadStandardChecklist/$1', ['filter' => 'perm:core.tasks_create']);
+    $routes->post('tasks/status/(:num)', 'CoreCommitteeController::updateTaskStatus/$1', ['filter' => 'perm:core.tasks_update,core.tasks_create']);
+    $routes->post('tasks/delete/(:num)', 'CoreCommitteeController::deleteTask/$1', ['filter' => 'perm:core.tasks_create']);
+    $routes->post('templates/add', 'CoreCommitteeController::addTemplate', ['filter' => 'perm:core.tasks_templates']);
+    $routes->post('templates/delete/(:num)', 'CoreCommitteeController::deleteTemplate/$1', ['filter' => 'perm:core.tasks_templates']);
+    $routes->post('offline-import/(:num)', 'CoreCommitteeController::importOfflineData/$1', ['filter' => 'perm:offline.import']);
+    $routes->get('offline-sample/(:segment)', 'CoreCommitteeController::downloadOfflineSample/$1', ['filter' => 'perm:offline.import,core.view']);
+});
+
+// Built-in Online Meet Studio (Core Meetings & All-Participant Event Sessions)
+$routes->group('meetings', ['filter' => 'auth'], static function ($routes) {
+    $routes->get('/', 'MeetingController::index', ['filter' => 'perm:meetings.view,meetings.create,meetings.join']);
+    $routes->post('store', 'MeetingController::store', ['filter' => 'perm:meetings.create']);
+    $routes->get('room/(:segment)', 'MeetingController::room/$1', ['filter' => 'perm:meetings.join,meetings.view']);
+    $routes->get('room/(:segment)/sync', 'MeetingController::sync/$1', ['filter' => 'perm:meetings.join,meetings.view']);
+    $routes->post('room/(:segment)/message', 'MeetingController::sendMessage/$1', ['filter' => 'perm:meetings.join']);
+    $routes->post('room/(:segment)/signal', 'MeetingController::sendSignal/$1', ['filter' => 'perm:meetings.join']);
+    $routes->post('room/(:segment)/minutes', 'MeetingController::saveMinutes/$1', ['filter' => 'perm:meetings.moderate,meetings.create']);
+    $routes->post('room/(:segment)/end', 'MeetingController::endMeeting/$1', ['filter' => 'perm:meetings.moderate,meetings.create']);
+    $routes->get('room/(:segment)/leave', 'MeetingController::leave/$1');
+});
+
 // Reports & AI Insights Studio
 $routes->group('reports', ['filter' => 'auth'], static function ($routes) {
-    $routes->get('/', 'Teacher\ReportController::index', ['filter' => 'perm:reports.view,reports.export_csv,reports.export_pdf']);
+    $routes->get('/', 'Teacher\ReportController::index', ['filter' => 'perm:reports.view,reports.export_csv,reports.export_pdf,reports.formats_manage']);
+    $routes->post('format/upload', 'Teacher\ReportController::uploadFormat', ['filter' => 'perm:reports.formats_manage']);
+    $routes->post('format/update/(:num)', 'Teacher\ReportController::updateFormat/$1', ['filter' => 'perm:reports.formats_manage']);
+    $routes->post('format/delete/(:num)', 'Teacher\ReportController::deleteFormat/$1', ['filter' => 'perm:reports.formats_manage']);
+    $routes->post('media/upload-photos/(:num)', 'Teacher\ReportController::uploadPhotos/$1', ['filter' => 'perm:reports.formats_manage,reports.view']);
+    $routes->post('media/upload-docs/(:num)', 'Teacher\ReportController::uploadDocuments/$1', ['filter' => 'perm:reports.formats_manage,reports.view']);
+    $routes->post('media/delete/(:num)', 'Teacher\ReportController::deleteMedia/$1', ['filter' => 'perm:reports.formats_manage,reports.view']);
+    $routes->get('media/download/(:num)', 'Teacher\ReportController::downloadMedia/$1', ['filter' => 'perm:reports.view,reports.export_pdf']);
+    $routes->get('export-custom-pdf/(:num)', 'Teacher\ReportController::exportCustomPdf/$1', ['filter' => 'perm:reports.export_pdf']);
+    $routes->get('export-custom-doc/(:num)', 'Teacher\ReportController::exportCustomDoc/$1', ['filter' => 'perm:reports.export_pdf,reports.view']);
     $routes->get('export-csv/(:num)/(:segment)', 'Teacher\ReportController::exportCsv/$1/$2', ['filter' => 'perm:reports.export_csv']);
     $routes->get('export-pdf/(:num)/(:segment)', 'Teacher\ReportController::exportPdf/$1/$2', ['filter' => 'perm:reports.export_pdf']);
 });

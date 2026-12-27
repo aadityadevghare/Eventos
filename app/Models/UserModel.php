@@ -161,4 +161,45 @@ class UserModel extends Model
     {
         return $this->db->table('user_sessions')->where('user_id', $userId)->update(['is_revoked' => 1]);
     }
+
+    /**
+     * Returns active College Presidents (matching college or platform-wide) and event creator IDs
+     * so KYC uploads, project submissions, and judge evaluations trigger live oversight alerts.
+     *
+     * @return list<int>
+     */
+    public function getEventOversightRecipients(int $eventId): array
+    {
+        $event = $this->db->table('events')
+            ->select('created_by, college_id')
+            ->where('id', $eventId)
+            ->get()
+            ->getRowArray();
+
+        $ids = [];
+        if ($event && ! empty($event['created_by'])) {
+            $ids[] = (int) $event['created_by'];
+        }
+
+        $b = $this->db->table($this->table . ' u')
+            ->select('u.id')
+            ->join('roles r', 'r.id = u.role_id')
+            ->where('r.name', 'college_president')
+            ->where('u.is_active', 1)
+            ->where('u.deleted_at IS NULL', null, false);
+
+        if ($event && ! empty($event['college_id'])) {
+            $colId = (int) $event['college_id'];
+            $b->groupStart()
+                ->where('u.college_id', $colId)
+                ->orWhere('u.college_id IS NULL', null, false)
+              ->groupEnd();
+        }
+
+        foreach ($b->get()->getResultArray() as $row) {
+            $ids[] = (int) $row['id'];
+        }
+
+        return array_values(array_unique(array_filter($ids)));
+    }
 }

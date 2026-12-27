@@ -1,6 +1,3 @@
-<!-- ========================================================================= -->
-<!-- PAGE 3: SUPER ADMIN VAULT LOGIN & FIRST-TIME ADMIN INITIALIZATION         -->
-<!-- ========================================================================= -->
 <div class="container py-5">
     <div class="row justify-content-center">
         <div class="col-md-7 col-lg-5">

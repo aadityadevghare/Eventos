@@ -33,6 +33,8 @@ class DashboardController extends BaseController
             'upcoming_events' => count(array_filter($events, fn ($e) => in_array($e['status'], ['upcoming', 'registration_open'], true))),
             'ongoing_events'  => count(array_filter($events, fn ($e) => in_array($e['status'], ['ongoing', 'evaluation'], true))),
             'participants'    => array_sum(array_column($events, 'participant_count')),
+            'submissions'     => array_sum(array_column($events, 'submission_count')),
+            'certificates'    => array_sum(array_column($events, 'certificate_count')),
             'total_expenses'  => array_sum(array_column($events, 'total_expense')),
         ];
 

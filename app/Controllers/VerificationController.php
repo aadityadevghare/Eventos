@@ -28,7 +28,8 @@ class VerificationController extends BaseController
             try {
                 $cert = $this->certificateModel->findByUidOrToken($uid);
 
-                if (! $cert) {
+                if (! $cert || (($cert['approval_status'] ?? 'approved') === 'pending_approval')) {
+                    $cert   = null;
                     $status = 'invalid';
                 } elseif ($cert['status'] === 'revoked') {
                     $status     = 'revoked';
@@ -51,8 +52,24 @@ class VerificationController extends BaseController
             }
         }
 
+        $verifyUrl = rtrim(base_url('verify-certificate'), '/');
+
         return $this->publicTemplate('certificates/verify', [
-            'pageTitle'  => 'Public Certificate Verification',
+            'pageTitle'       => 'Public Certificate Verification',
+            'metaDescription' => 'Verify the authenticity of any OUTPLAY competition, hackathon, or winner digital certificate using its unique Certificate ID or QR code.',
+            'canonicalUrl'    => $verifyUrl,
+            'metaRobots'      => 'index, follow',
+            'structuredData'  => [
+                '@context'    => 'https://schema.org',
+                '@type'       => 'WebPage',
+                'name'        => 'OUTPLAY Certificate Verification',
+                'url'         => $verifyUrl,
+                'description' => 'Public QR and Certificate ID authenticity checker for OUTPLAY events.',
+                'author'      => [
+                    ['@type' => 'Person', 'name' => 'AADITYA SANTOSH DEVGHARE'],
+                    ['@type' => 'Person', 'name' => 'SONAL KAMLESH TRIPATHI'],
+                ],
+            ],
             'queriedUid' => $uid,
             'cert'       => $cert,
             'revocation' => $revocation,

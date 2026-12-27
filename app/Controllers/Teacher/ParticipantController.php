@@ -66,7 +66,8 @@ class ParticipantController extends BaseController
             '/student/passes'
         );
 
-        return redirect()->back()->with('success', 'Registration approved and QR Event Pass generated.');
+        return redirect()->to($this->safeRedirectUrl(base_url('teacher/participants?event_id=' . (int) $reg['event_id'])))
+            ->with('success', 'Registration approved and QR Event Pass generated.');
     }
 
     public function reject(int $registrationId)
@@ -84,7 +85,8 @@ class ParticipantController extends BaseController
         $this->audit->log('registration.reject', 'registrations', 'Rejected registration #' . $registrationId . ': ' . $reason, 'registrations', $registrationId);
         $this->notifier->send((int) $reg['user_id'], 'Registration / KYC Rejected', 'Reason: ' . $reason, 'warning', (int) $reg['event_id'], '/student/teams');
 
-        return redirect()->back()->with('success', 'Registration rejected.');
+        return redirect()->to($this->safeRedirectUrl(base_url('teacher/participants?event_id=' . (int) $reg['event_id'])))
+            ->with('success', 'Registration rejected.');
     }
 
     public function viewKycFile(int $kycId)

@@ -8,7 +8,10 @@
                 <?php endforeach; ?>
             </select>
         </form>
-        <input type="search" class="form-control form-control-sm w-auto" placeholder="Search participant, team..." data-table-search="participantsTable">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <input type="search" class="form-control form-control-sm w-auto" placeholder="Search participant, team..." data-table-search="participantsTable">
+            <a href="<?= base_url('teacher/workflow' . ($activeEventId > 0 ? '?event_id=' . (int) $activeEventId : '')) ?>" class="btn btn-sm btn-primary"><i class="bi bi-diagram-3-fill me-1"></i>Workflow Pipeline</a>
+        </div>
     </div>
 
     <div class="table-responsive">
@@ -42,13 +45,15 @@
                                 <div class="mt-1">Reg: <?= status_badge($r['approval_status']) ?></div>
                             </td>
                             <td class="text-end text-nowrap">
-                                <?php if (has_permission('participants.approve')): ?>
+                                <?php if ($r['approval_status'] === 'approved'): ?>
+                                    <span class="badge bg-success-subtle text-success me-1"><i class="bi bi-check-circle-fill me-1"></i>Pass Active</span>
+                                <?php elseif (has_permission('participants.approve')): ?>
                                     <form action="<?= base_url('teacher/participants/approve/' . $r['id']) ?>" method="post" class="d-inline">
                                         <?= csrf_field() ?>
                                         <button class="btn btn-sm btn-success">Approve</button>
                                     </form>
                                 <?php endif; ?>
-                                <?php if (has_permission('participants.reject')): ?>
+                                <?php if ($r['approval_status'] !== 'rejected' && has_permission('participants.reject')): ?>
                                     <form action="<?= base_url('teacher/participants/reject/' . $r['id']) ?>" method="post" class="d-inline">
                                         <?= csrf_field() ?>
                                         <input type="hidden" name="reason" value="Invalid or unclear College ID card">

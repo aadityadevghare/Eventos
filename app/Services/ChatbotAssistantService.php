@@ -666,9 +666,12 @@ PROMPT;
             }
         }
 
-        // Script detection when UI selector is "auto"
+        // Script detection when UI selector is "auto" (Unicode-safe boundaries; PCRE \b fails on Devanagari)
         if (preg_match('/[\x{0900}-\x{097F}]/u', $msg)) {
-            $isMarathi = (bool) preg_match('/\b(आहे|आहेत|नाही|माझ्या|माझा|तुम्ही|काय|कसे|कशी|माहिती|कृपया|येथे|सांगा|दाखवा|केव्हा|स्पर्धा|इव्हेंट|इव्हेंट्स)\b/u', $msg);
+            $isMarathi = (bool) preg_match(
+                '/\x{0933}|(?:^|[^\p{L}\p{M}\p{N}_])(आहे|आहेत|नाही|नाहीत|माझ्या|माझा|माझी|तुमचा|तुमची|तुमच्या|तुम्ही|मला|काय|कसे|कशी|कसा|कधी|कुठे|माहिती|कृपया|येथे|सांगा|दाखवा|बघा|मिळवा|कळवा|केव्हा|स्पर्धा|नोंदणी|खर्च|अहवाल|मराठी|तयार|करा|करू|होय|इव्हेंट|इव्हेंट्स|वेळापत्रक|प्रमाणपत्र|आणि|किंवा|साठी|मधील|पासून|शकता|हवे|झाले|धन्यवाद)(?=$|[^\p{L}\p{M}\p{N}_])/u',
+                $msg
+            );
             $label     = $isMarathi ? 'Marathi' : 'Hindi';
             $code      = $isMarathi ? 'mr' : 'hi';
             return [
@@ -868,7 +871,12 @@ PROMPT;
                 ];
             }
             $lowerMsg = mb_strtolower($msg);
-            if (str_contains($lowerMsg, 'good morning') || $lowerMsg === 'gm') {
+            $langCode = (string) ($targetLang['code'] ?? 'en');
+            if ($langCode === 'mr') {
+                $replyText = 'नमस्कार' . ($userId ? ", {$firstName}" : '') . '! OUTPLAY वर तुमचे स्वागत आहे. आज मी तुम्हाला कशी मदत करू शकते?';
+            } elseif ($langCode === 'hi') {
+                $replyText = 'नमस्ते' . ($userId ? ", {$firstName}" : '') . '! OUTPLAY में आपका स्वागत है। आज मैं आपकी क्या सहायता कर सकती हूँ?';
+            } elseif (str_contains($lowerMsg, 'good morning') || $lowerMsg === 'gm') {
                 $replyText = "Good morning" . ($userId ? ", {$firstName}" : '') . "! Welcome to OUTPLAY. How can I assist you today?";
             } elseif (str_contains($lowerMsg, 'good afternoon')) {
                 $replyText = "Good afternoon" . ($userId ? ", {$firstName}" : '') . "! How can I assist you on OUTPLAY today?";

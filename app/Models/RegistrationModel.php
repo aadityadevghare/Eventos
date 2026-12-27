@@ -110,7 +110,7 @@ class RegistrationModel extends Model
     public function getApprovedForCertificateGeneration(int $eventId): array
     {
         return $this->db->table($this->table . ' r')
-            ->select('r.*, u.name AS holder_name, c.name AS college_name, t.team_name')
+            ->select('r.*, u.name AS holder_name, u.email AS holder_email, c.name AS college_name, t.team_name')
             ->join('users u', 'u.id = r.user_id')
             ->join('colleges c', 'c.id = r.college_id', 'left')
             ->join('teams t', 't.id = r.team_id', 'left')

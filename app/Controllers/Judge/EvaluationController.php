@@ -7,6 +7,7 @@ use App\Models\EvaluationRubricModel;
 use App\Models\EventRoundModel;
 use App\Models\JudgeAssignmentModel;
 use App\Models\ProjectSubmissionModel;
+use App\Models\UserModel;
 use App\Services\JudgeCopilotService;
 use CodeIgniter\HTTP\RequestInterface;
 use CodeIgniter\HTTP\ResponseInterface;
@@ -181,6 +182,16 @@ class EvaluationController extends BaseController
         $this->judgeAssignmentModel->submitAndLockEvaluation($assignmentId, $scoreRows, $fbPayload, $lock, $now, $metaUpdates);
 
         $this->audit->log('evaluation.submit_lock', 'evaluations', "Judge submitted & locked evaluation assignment #{$assignmentId} (Total: {$totalScore})", 'judge_assignments', $assignmentId);
+
+        $oversightIds = (new UserModel($this->db))->getEventOversightRecipients((int) $assignment['event_id']);
+        $this->notifier->sendBulk(
+            $oversightIds,
+            'Judge Evaluation Locked',
+            'A judge locked blind evaluation (' . round($totalScore, 2) . ' pts) for assignment #' . $assignmentId . '.',
+            'evaluation',
+            (int) $assignment['event_id'],
+            '/teacher/workflow?event_id=' . (int) $assignment['event_id']
+        );
 
         return redirect()->to(base_url('judge/evaluate/' . $assignmentId))->with('success', 'Evaluation submitted and locked securely (Total Score: ' . $totalScore . ').');
     }

@@ -1,8 +1,16 @@
 {
     "name": "codeigniter4/appstarter",
-    "description": "CodeIgniter4 starter app",
+    "description": "OUTPLAY — Event Management, Hackathon Evaluation & Automation Platform",
     "license": "MIT",
     "type": "project",
+    "authors": [
+        {
+            "name": "AADITYA SANTOSH DEVGHARE"
+        },
+        {
+            "name": "SONAL KAMLESH TRIPATHI"
+        }
+    ],
     "homepage": "https://codeigniter.com",
     "support": {
         "forum": "https://forum.codeigniter.com/",
