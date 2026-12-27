@@ -93,7 +93,9 @@ class JudgeController extends BaseController
         $fallbackUrl = base_url('teacher/rubrics');
         $redirectTo  = $this->safeRedirectUrl($fallbackUrl);
 
-        if (! in_array($sub['president_verification_status'] ?? 'pending', ['verified', 'forwarded_to_judge'], true)) {
+        $pvStatus      = $sub['president_verification_status'] ?? 'pending';
+        $isPresident   = has_role(['college_president', 'super_admin']);
+        if (! in_array($pvStatus, ['verified', 'forwarded_to_judge'], true) && ! $isPresident) {
             return redirect()->to($redirectTo)->with('error', "Submission {$sub['anonymous_eval_code']} must be verified and forwarded by the College President before it can be assigned to a judge.");
         }
 
@@ -121,13 +123,18 @@ class JudgeController extends BaseController
             'assigned_at'       => $now,
         ]);
 
-        if (($sub['president_verification_status'] ?? 'pending') === 'verified') {
-            $this->submissionModel->update($subId, [
+        if (in_array($pvStatus, ['pending', 'verified'], true)) {
+            $updatePv = [
                 'president_verification_status' => 'forwarded_to_judge',
                 'forwarded_to_judge_by'         => $this->currentUserId(),
                 'forwarded_to_judge_at'         => $now,
                 'updated_at'                    => $now,
-            ]);
+            ];
+            if (empty($sub['verified_by'])) {
+                $updatePv['verified_by'] = $this->currentUserId();
+                $updatePv['verified_at'] = $now;
+            }
+            $this->submissionModel->update($subId, $updatePv);
         }
 
         $this->notifier->send(
