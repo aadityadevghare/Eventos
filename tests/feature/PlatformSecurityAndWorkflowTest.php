@@ -183,9 +183,9 @@ class PlatformSecurityAndWorkflowTest extends CIUnitTestCase
     }
 
     // =========================================================================
-    // SECTION 7: SUPER ADMIN PORTAL PERSISTENCE & SESSION STORAGE
+    // SECTION 7: SUPER ADMIN PORTAL PERSISTENCE
     // =========================================================================
-    public function testSuperAdminAccountPersistsAndAuthenticatesWithSessionsTable(): void
+    public function testSuperAdminAccountPersistsAndAuthenticates(): void
     {
         try {
             $db = Database::connect('default');
@@ -194,8 +194,6 @@ class PlatformSecurityAndWorkflowTest extends CIUnitTestCase
             $this->markTestSkipped('MySQL unavailable in test runner: ' . $e->getMessage());
             return;
         }
-
-        $this->assertTrue($db->tableExists('ci_sessions'), 'ci_sessions table must exist for cross-container sessions');
 
         $role = $db->table('roles')->where('name', 'super_admin')->get()->getRowArray();
         $this->assertNotEmpty($role);

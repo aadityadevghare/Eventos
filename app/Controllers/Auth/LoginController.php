@@ -68,14 +68,9 @@ class LoginController extends BaseController
         } catch (\Throwable $e) {
         }
 
-        $ephemeralFlag = (string) (getenv('OUTPLAY_EPHEMERAL_DB') ?: ($_ENV['OUTPLAY_EPHEMERAL_DB'] ?? $_SERVER['OUTPLAY_EPHEMERAL_DB'] ?? ''));
-
         return view('layouts/public', [
             'pageTitle'   => 'Super Admin Portal',
-            'pageContent' => view('auth/super_login', [
-                'hasSuperAdmin' => $hasSuperAdmin,
-                'isEphemeralDb' => $ephemeralFlag === '1',
-            ]),
+            'pageContent' => view('auth/super_login', ['hasSuperAdmin' => $hasSuperAdmin]),
         ]);
     }
 
@@ -101,7 +96,7 @@ class LoginController extends BaseController
             return redirect()->to(base_url('super-vault-login'))->with('error', 'Super Admin account already exists.');
         }
 
-        // Ensure core RBAC roles exist (handles fresh external MySQL databases seamlessly)
+        // Ensure core RBAC roles exist before inserting primary Super Admin
         $role = $this->db->table('roles')->where('name', 'super_admin')->get()->getRowArray();
         if (! $role) {
             try {
