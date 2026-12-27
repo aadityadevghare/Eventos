@@ -25,7 +25,7 @@ if (typeof Chart !== 'undefined') {
     Chart.defaults.plugins.tooltip.borderWidth = 1;
 }
 </script>
-<script src="<?= base_url('assets/js/app.js?v=8') ?>"></script>
+<script src="<?= base_url('assets/js/app.js?v=11') ?>"></script>
 <?= $extraScripts ?? '' ?>
 </body>
 </html>

@@ -22,8 +22,8 @@
                         <input type="email" name="email" class="form-control" value="<?= esc(old('email', $email ?? '')) ?>" required>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label small fw-semibold">6-Digit Gmail OTP *</label>
-                        <input type="text" name="otp" class="form-control text-center fw-bold" maxlength="6" pattern="[0-9]{6}" placeholder="000000" style="letter-spacing:0.3em;" required autofocus>
+                        <label class="form-label small fw-semibold">6-Digit OTP *</label>
+                        <input type="text" name="otp" class="form-control text-center fw-bold" maxlength="6" pattern="[0-9]{6}" value="<?= esc(old('otp', (string) session()->getFlashdata('dev_otp_code'))) ?>" placeholder="000000" style="letter-spacing:0.3em;" required autofocus>
                     </div>
                     <div class="mb-3">
                         <label class="form-label small fw-semibold">New Password (min 8 chars) *</label>

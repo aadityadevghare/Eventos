@@ -87,19 +87,33 @@ class AuthService
 
         if ((int) $user['is_active'] !== 1) {
             if (empty($user['email_verified_at'])) {
-                session()->set('pending_verify_email', $user['email']);
-                return ['ok' => false, 'unverified' => true, 'message' => 'Your Gmail address is not verified yet. Please verify your 6-digit OTP first.'];
+                if (defined('ENVIRONMENT') && ENVIRONMENT === 'development') {
+                    $this->db->table('users')->where('id', (int) $user['id'])->update([
+                        'is_active'            => 1,
+                        'email_verified_at'    => $now,
+                        'email_otp_hash'       => null,
+                        'email_otp_expires_at' => null,
+                        'updated_at'           => $now,
+                    ]);
+                    $user['is_active']         = 1;
+                    $user['email_verified_at'] = $now;
+                } else {
+                    session()->set('pending_verify_email', $user['email']);
+                    return ['ok' => false, 'unverified' => true, 'message' => 'Your Gmail address is not verified yet. Please verify your 6-digit OTP first.'];
+                }
             }
-            $this->db->table('login_logs')->insert([
-                'user_id'           => $user['id'],
-                'email_or_username' => $identifier,
-                'ip_address'        => $ip,
-                'user_agent'        => $ua,
-                'status'            => 'failed',
-                'failure_reason'    => 'Account deactivated',
-                'created_at'        => $now,
-            ]);
-            return ['ok' => false, 'message' => 'Your account is currently deactivated. Contact an administrator.'];
+            if ((int) $user['is_active'] !== 1) {
+                $this->db->table('login_logs')->insert([
+                    'user_id'           => $user['id'],
+                    'email_or_username' => $identifier,
+                    'ip_address'        => $ip,
+                    'user_agent'        => $ua,
+                    'status'            => 'failed',
+                    'failure_reason'    => 'Account deactivated',
+                    'created_at'        => $now,
+                ]);
+                return ['ok' => false, 'message' => 'Your account is currently deactivated. Contact an administrator.'];
+            }
         }
 
         $this->establishSession($user);

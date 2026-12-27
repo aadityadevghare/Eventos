@@ -26,9 +26,15 @@ class FileUploadService
             return ['ok' => false, 'error' => 'Invalid or already processed file upload.'];
         }
 
-        $ext = strtolower($file->getExtension() ?: pathinfo($file->getClientName(), PATHINFO_EXTENSION));
-        if (! in_array($ext, $allowedExtensions, true)) {
-            return ['ok' => false, 'error' => 'File type .' . $ext . ' is not allowed.'];
+        $guessedExt = strtolower((string) $file->getExtension());
+        $clientExt  = strtolower((string) pathinfo($file->getClientName(), PATHINFO_EXTENSION));
+        $ext        = ($guessedExt !== '' && $guessedExt !== 'bin') ? $guessedExt : $clientExt;
+        if ($ext === '' || ! in_array($ext, $allowedExtensions, true)) {
+            if ($clientExt !== '' && in_array($clientExt, $allowedExtensions, true) && in_array($guessedExt, ['', 'bin', 'mkv', 'webm', 'ogg'], true)) {
+                $ext = $clientExt;
+            } else {
+                return ['ok' => false, 'error' => 'File type .' . ($ext ?: 'unknown') . ' is not allowed.'];
+            }
         }
 
         if ($file->getSizeByUnit('kb') > $maxSizeKb) {
@@ -83,9 +89,15 @@ class FileUploadService
             return ['ok' => false, 'error' => 'Invalid file upload.'];
         }
 
-        $ext = strtolower($file->getExtension() ?: pathinfo($file->getClientName(), PATHINFO_EXTENSION));
-        if (! in_array($ext, $allowedExtensions, true)) {
-            return ['ok' => false, 'error' => 'File type .' . $ext . ' is not allowed.'];
+        $guessedExt = strtolower((string) $file->getExtension());
+        $clientExt  = strtolower((string) pathinfo($file->getClientName(), PATHINFO_EXTENSION));
+        $ext        = ($guessedExt !== '' && $guessedExt !== 'bin') ? $guessedExt : $clientExt;
+        if ($ext === '' || ! in_array($ext, $allowedExtensions, true)) {
+            if ($clientExt !== '' && in_array($clientExt, $allowedExtensions, true) && in_array($guessedExt, ['', 'bin', 'mkv', 'webm', 'ogg'], true)) {
+                $ext = $clientExt;
+            } else {
+                return ['ok' => false, 'error' => 'File type .' . ($ext ?: 'unknown') . ' is not allowed.'];
+            }
         }
 
         if ($file->getSizeByUnit('kb') > $maxSizeKb) {

@@ -59,7 +59,8 @@ class PasswordController extends BaseController
 
         $this->session->set('reset_otp_email', $email);
         if (! empty($mailRes['dev_otp'])) {
-            $this->session->setFlashdata('dev_otp_notice', 'Gmail SMTP is not configured in .env yet. Local Development Reset OTP: ' . $mailRes['dev_otp']);
+            $this->session->setFlashdata('dev_otp_code', $mailRes['dev_otp']);
+            $this->session->setFlashdata('dev_otp_notice', 'Developer Mode: Email verification skipped. Use OTP: ' . $mailRes['dev_otp']);
         }
 
         return redirect()->to(base_url('reset-password'))->with('success', $mailRes['sent']

@@ -24,15 +24,22 @@ class ChatContextService
      * Build concise, accurate schema documentation strictly limited to tables
      * and columns authorized for the current actor's role.
      */
-    public function buildSchemaContext(array $actor): string
+    public function buildSchemaContext(array $actor, string $userMsg = ''): string
     {
         $policies = $this->permissions->getScopedTablePolicies($actor);
+        $role     = (string) ($actor['role'] ?? 'guest');
         $lines    = [];
 
+        // Trim rarely-used governance tables from LLM schema prompt unless specifically asked, keeping SQL planner fast
+        $extraAdminTables = ['permissions', 'role_permissions', 'system_settings', 'login_logs', 'audit_logs', 'result_change_logs', 'submission_files', 'kyc_documents', 'notifications', 'project_topics', 'event_settings'];
+        $wantsGovernance  = $userMsg === '' || (bool) preg_match('/\b(audit|login|setting|permission|role|kyc|topic|notification|file|video|log|change)\b/i', $userMsg);
+
         foreach ($policies as $table => $spec) {
-            $cols = implode(', ', $spec['columns']);
-            $note = $spec['notes'] ?? '';
-            $lines[] = "- `{$table}` ({$cols})" . ($note !== '' ? " — {$note}" : '');
+            if ($role === 'super_admin' && ! $wantsGovernance && in_array($table, $extraAdminTables, true)) {
+                continue;
+            }
+            $cols = implode(',', $spec['columns']);
+            $lines[] = "- {$table}({$cols})";
         }
 
         $relations = [
@@ -138,9 +145,12 @@ class ChatContextService
     {
         try {
             $filter = $this->permissions->getAuthorizedEventsFilter($actor, 'e');
-            $sql    = 'SELECT e.id, e.title, e.status, e.start_date, e.end_date, e.registration_deadline, c.name AS college_name '
+            $extra  = in_array($actor['role'] ?? 'guest', ['guest', 'student', 'judge'], true)
+                ? " AND e.approval_status = 'approved'"
+                : '';
+            $sql    = 'SELECT e.id, e.title, e.status, e.approval_status, e.start_date, e.end_date, e.registration_deadline, c.name AS college_name '
                 . 'FROM events e LEFT JOIN colleges c ON c.id = e.college_id '
-                . 'WHERE ' . $filter['where'] . ' ORDER BY e.start_date DESC LIMIT 8';
+                . 'WHERE ' . $filter['where'] . $extra . ' ORDER BY e.start_date DESC LIMIT 8';
             $rows = $this->db->query($sql, $filter['bindings'])->getResultArray();
             if ($rows === []) {
                 return '- No events exist yet in the database for this scope.';

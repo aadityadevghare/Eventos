@@ -58,7 +58,7 @@ class JudgeAssignmentModel extends Model
     {
         // STRICT ANONYMITY: Only blind project fields + assignment metadata
         $row = $this->db->table($this->table . ' ja')
-            ->select('ja.id, ja.event_id, ja.round_id, ja.submission_id, ja.assignment_status, ja.is_shortlisted, ja.nomination_tag, ja.recusal_reason, ja.recused_at, ja.draft_saved_at, ja.pitch_notes, ja.ai_copilot_summary, ja.ai_generated_at, ja.assigned_at, ja.completed_at, e.title AS event_title, r.round_number, r.round_name, r.max_marks AS round_max_marks, r.rubric_id, ps.anonymous_eval_code, ps.project_title, ps.project_description, ps.problem_statement, ps.proposed_solution, ps.github_repo_url, ps.extra_repo_urls')
+            ->select('ja.id, ja.event_id, ja.round_id, ja.submission_id, ja.assignment_status, ja.is_shortlisted, ja.nomination_tag, ja.recusal_reason, ja.recused_at, ja.draft_saved_at, ja.pitch_notes, ja.ai_copilot_summary, ja.ai_generated_at, ja.assigned_at, ja.completed_at, e.title AS event_title, r.round_number, r.round_name, r.max_marks AS round_max_marks, r.rubric_id, ps.anonymous_eval_code, ps.project_title, ps.project_description, ps.problem_statement, ps.proposed_solution, ps.github_repo_url, ps.extra_repo_urls, ps.demo_video_url')
             ->join('events e', 'e.id = ja.event_id')
             ->join('event_rounds r', 'r.id = ja.round_id')
             ->join('project_submissions ps', 'ps.id = ja.submission_id')

@@ -66,6 +66,10 @@ class RegistrationController extends BaseController
             return redirect()->back()->with('error', 'Event not found.');
         }
 
+        if (($event['approval_status'] ?? 'approved') !== 'approved') {
+            return redirect()->back()->with('error', 'This event is pending Super Admin approval and is not yet open for registration.');
+        }
+
         if (! in_array($event['status'], ['registration_open', 'upcoming'], true)) {
             return redirect()->back()->with('error', 'Registration is currently closed for this event.');
         }

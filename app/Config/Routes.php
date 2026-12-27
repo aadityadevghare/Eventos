@@ -69,6 +69,8 @@ $routes->group('', ['filter' => 'auth'], static function ($routes) {
 // Super Admin Locked Governance Routes (Strictly Super Admin Only)
 $routes->group('admin', ['filter' => ['auth', 'role:super_admin']], static function ($routes) {
     $routes->get('dashboard', 'Admin\DashboardController::index');
+    $routes->post('events/approve/(:num)', 'Admin\DashboardController::approveEvent/$1');
+    $routes->post('events/reject/(:num)', 'Admin\DashboardController::rejectEvent/$1');
 
     $routes->get('settings', 'Admin\SettingsController::settings');
     $routes->post('settings/save', 'Admin\SettingsController::saveSettings');
@@ -134,8 +136,12 @@ $routes->group('teacher', ['filter' => 'auth'], static function ($routes) {
     $routes->post('participants/reject/(:num)', 'Teacher\ParticipantController::reject/$1', ['filter' => 'perm:participants.reject']);
 
     // Submissions & Integrity
-    $routes->get('submissions', 'Teacher\SubmissionController::index', ['filter' => 'perm:submissions.view,submissions.lock,submissions.reopen,submissions.duplicate_scan,submissions.duplicate_resolve,submissions.repo_verify']);
+    $routes->get('submissions', 'Teacher\SubmissionController::index', ['filter' => 'perm:submissions.view,submissions.lock,submissions.reopen,submissions.duplicate_scan,submissions.duplicate_resolve,submissions.repo_verify,submissions.verify_forward']);
     $routes->get('submissions/file/(:num)', 'Teacher\SubmissionController::downloadFile/$1', ['filter' => 'perm:submissions.download,submissions.view']);
+    $routes->get('submissions/video/(:num)', 'Teacher\SubmissionController::streamVideo/$1', ['filter' => 'perm:submissions.download,submissions.view']);
+    $routes->post('submissions/verify/(:num)', 'Teacher\SubmissionController::verifyByPresident/$1', ['filter' => 'perm:submissions.verify_forward']);
+    $routes->post('submissions/forward-judge/(:num)', 'Teacher\SubmissionController::forwardToJudge/$1', ['filter' => 'perm:submissions.verify_forward']);
+    $routes->post('submissions/reject-verification/(:num)', 'Teacher\SubmissionController::rejectByPresident/$1', ['filter' => 'perm:submissions.verify_forward']);
     $routes->post('submissions/reopen/(:num)', 'Teacher\SubmissionController::reopen/$1', ['filter' => 'perm:submissions.reopen']);
     $routes->post('submissions/lock/(:num)', 'Teacher\SubmissionController::lock/$1', ['filter' => 'perm:submissions.lock']);
     $routes->post('submissions/rescan/(:num)', 'Teacher\SubmissionController::rescanDuplicates/$1', ['filter' => 'perm:submissions.duplicate_scan']);
@@ -169,6 +175,7 @@ $routes->group('judge', ['filter' => ['auth', 'role:judge', 'perm:evaluations.sc
     $routes->post('evaluate/(:num)/bookmark', 'Judge\EvaluationController::toggleBookmark/$1');
     $routes->post('evaluate/(:num)/recuse', 'Judge\EvaluationController::recuse/$1');
     $routes->get('evaluate/(:num)/file/(:num)', 'Judge\EvaluationController::downloadAnonymousFile/$1/$2');
+    $routes->get('evaluate/(:num)/video/(:num)', 'Judge\EvaluationController::streamAnonymousVideo/$1/$2');
 });
 
 // Student / Participant Routes
@@ -182,6 +189,7 @@ $routes->group('student', ['filter' => ['auth', 'role:student']], static functio
     $routes->post('kyc/(:num)', 'Student\TeamController::submitKyc/$1', ['filter' => 'perm:student.kyc_submit']);
     $routes->get('submissions', 'Student\SubmissionController::index', ['filter' => 'perm:student.submission_view']);
     $routes->post('submissions/store', 'Student\SubmissionController::store', ['filter' => 'perm:student.submission_submit']);
+    $routes->get('submissions/video/(:num)', 'Student\SubmissionController::streamVideo/$1', ['filter' => 'perm:student.submission_view']);
     $routes->get('passes', 'EventPassController::studentPasses', ['filter' => 'perm:student.passes_view']);
     $routes->get('results', 'Student\ResultController::index', ['filter' => 'perm:student.results_view']);
     $routes->get('certificates', 'CertificateController::studentList', ['filter' => 'perm:student.certificates_view']);

@@ -115,14 +115,7 @@ class ChatPermissionService
     public function canGenerateReportType(array $actor, string $reportType): bool
     {
         $role = $actor['role'] ?? 'guest';
-        if (in_array($role, ['super_admin', 'college_president', 'teacher'], true)) {
-            return true;
-        }
-        if ($role === 'student' && in_array($reportType, ['participation', 'personal_summary'], true)) {
-            return true;
-        }
-
-        return false;
+        return in_array($role, ['super_admin', 'college_president', 'teacher'], true);
     }
 
     public function canGenerateImages(array $actor): bool
@@ -177,13 +170,13 @@ class ChatPermissionService
 
         if ($role === 'student') {
             return [
-                'where'    => "{$p}deleted_at IS NULL AND {$p}status != 'draft'",
+                'where'    => "{$p}deleted_at IS NULL AND {$p}approval_status = 'approved' AND {$p}status != 'draft'",
                 'bindings' => [],
             ];
         }
 
         return [
-            'where'    => "{$p}deleted_at IS NULL AND {$p}status IN ('upcoming','registration_open','registration_closed','ongoing','evaluation','results_published','completed')",
+            'where'    => "{$p}deleted_at IS NULL AND {$p}approval_status = 'approved' AND {$p}status IN ('upcoming','registration_open','registration_closed','ongoing','evaluation','results_published','completed')",
             'bindings' => [],
         ];
     }
@@ -205,19 +198,19 @@ class ChatPermissionService
             ],
             'events' => [
                 'columns'  => ['id', 'college_id', 'category_id', 'title', 'slug', 'description', 'event_type', 'organizing_department', 'venue', 'start_date', 'end_date', 'registration_start', 'registration_deadline', 'max_participants', 'is_team_event', 'min_team_size', 'max_team_size', 'registration_fee', 'total_rounds', 'status', 'results_published_at', 'marks_revealed'],
-                'sql'      => "SELECT id, college_id, category_id, title, slug, description, event_type, organizing_department, venue, start_date, end_date, registration_start, registration_deadline, max_participants, is_team_event, min_team_size, max_team_size, registration_fee, total_rounds, status, results_published_at, marks_revealed FROM events WHERE deleted_at IS NULL AND status IN ('upcoming','registration_open','registration_closed','ongoing','evaluation','results_published','completed')",
+                'sql'      => "SELECT id, college_id, category_id, title, slug, description, event_type, organizing_department, venue, start_date, end_date, registration_start, registration_deadline, max_participants, is_team_event, min_team_size, max_team_size, registration_fee, total_rounds, status, results_published_at, marks_revealed FROM events WHERE deleted_at IS NULL AND approval_status = 'approved' AND status IN ('upcoming','registration_open','registration_closed','ongoing','evaluation','results_published','completed')",
                 'bindings' => [],
                 'notes'    => 'Published public events and registration timelines.',
             ],
             'event_rounds' => [
                 'columns'  => ['id', 'event_id', 'round_number', 'round_name', 'description', 'start_date', 'end_date', 'submission_deadline', 'max_marks', 'is_final_round', 'status'],
-                'sql'      => "SELECT er.id, er.event_id, er.round_number, er.round_name, er.description, er.start_date, er.end_date, er.submission_deadline, er.max_marks, er.is_final_round, er.status FROM event_rounds er INNER JOIN events e ON e.id = er.event_id WHERE e.deleted_at IS NULL AND e.status IN ('upcoming','registration_open','registration_closed','ongoing','evaluation','results_published','completed')",
+                'sql'      => "SELECT er.id, er.event_id, er.round_number, er.round_name, er.description, er.start_date, er.end_date, er.submission_deadline, er.max_marks, er.is_final_round, er.status FROM event_rounds er INNER JOIN events e ON e.id = er.event_id WHERE e.deleted_at IS NULL AND e.approval_status = 'approved' AND e.status IN ('upcoming','registration_open','registration_closed','ongoing','evaluation','results_published','completed')",
                 'bindings' => [],
                 'notes'    => 'Rounds and submission deadlines for public events.',
             ],
             'event_rules' => [
                 'columns'  => ['id', 'event_id', 'rule_title', 'rule_description', 'sort_order'],
-                'sql'      => "SELECT r.id, r.event_id, r.rule_title, r.rule_description, r.sort_order FROM event_rules r INNER JOIN events e ON e.id = r.event_id WHERE e.deleted_at IS NULL AND e.status IN ('upcoming','registration_open','registration_closed','ongoing','evaluation','results_published','completed')",
+                'sql'      => "SELECT r.id, r.event_id, r.rule_title, r.rule_description, r.sort_order FROM event_rules r INNER JOIN events e ON e.id = r.event_id WHERE e.deleted_at IS NULL AND e.approval_status = 'approved' AND e.status IN ('upcoming','registration_open','registration_closed','ongoing','evaluation','results_published','completed')",
                 'bindings' => [],
                 'notes'    => 'Official rules of public events.',
             ],
@@ -241,19 +234,19 @@ class ChatPermissionService
             ],
             'events' => [
                 'columns'  => ['id', 'college_id', 'category_id', 'title', 'slug', 'description', 'event_type', 'organizing_department', 'venue', 'start_date', 'end_date', 'registration_start', 'registration_deadline', 'max_participants', 'is_team_event', 'min_team_size', 'max_team_size', 'registration_fee', 'total_rounds', 'status', 'results_published_at', 'marks_revealed'],
-                'sql'      => "SELECT id, college_id, category_id, title, slug, description, event_type, organizing_department, venue, start_date, end_date, registration_start, registration_deadline, max_participants, is_team_event, min_team_size, max_team_size, registration_fee, total_rounds, status, results_published_at, marks_revealed FROM events WHERE deleted_at IS NULL AND status != 'draft'",
+                'sql'      => "SELECT id, college_id, category_id, title, slug, description, event_type, organizing_department, venue, start_date, end_date, registration_start, registration_deadline, max_participants, is_team_event, min_team_size, max_team_size, registration_fee, total_rounds, status, results_published_at, marks_revealed FROM events WHERE deleted_at IS NULL AND approval_status = 'approved' AND status != 'draft'",
                 'bindings' => [],
-                'notes'    => 'Non-draft events. status = "registration_open" means open for registration.',
+                'notes'    => 'Approved public events. status = "registration_open" means open for registration.',
             ],
             'event_rounds' => [
                 'columns'  => ['id', 'event_id', 'round_number', 'round_name', 'description', 'start_date', 'end_date', 'submission_deadline', 'max_marks', 'weightage', 'is_final_round', 'rubric_id', 'status'],
-                'sql'      => "SELECT er.id, er.event_id, er.round_number, er.round_name, er.description, er.start_date, er.end_date, er.submission_deadline, er.max_marks, er.weightage, er.is_final_round, er.rubric_id, er.status FROM event_rounds er INNER JOIN events e ON e.id = er.event_id WHERE e.deleted_at IS NULL AND e.status != 'draft'",
+                'sql'      => "SELECT er.id, er.event_id, er.round_number, er.round_name, er.description, er.start_date, er.end_date, er.submission_deadline, er.max_marks, er.weightage, er.is_final_round, er.rubric_id, er.status FROM event_rounds er INNER JOIN events e ON e.id = er.event_id WHERE e.deleted_at IS NULL AND e.approval_status = 'approved' AND e.status != 'draft'",
                 'bindings' => [],
                 'notes'    => 'Rounds, dates, and submission deadlines for events.',
             ],
             'event_rules' => [
                 'columns'  => ['id', 'event_id', 'rule_title', 'rule_description', 'sort_order'],
-                'sql'      => "SELECT r.id, r.event_id, r.rule_title, r.rule_description, r.sort_order FROM event_rules r INNER JOIN events e ON e.id = r.event_id WHERE e.deleted_at IS NULL AND e.status != 'draft'",
+                'sql'      => "SELECT r.id, r.event_id, r.rule_title, r.rule_description, r.sort_order FROM event_rules r INNER JOIN events e ON e.id = r.event_id WHERE e.deleted_at IS NULL AND e.approval_status = 'approved' AND e.status != 'draft'",
                 'bindings' => [],
                 'notes'    => 'Event rules.',
             ],
@@ -300,10 +293,10 @@ class ChatPermissionService
                 'notes'    => 'Memberships in the student own teams.',
             ],
             'project_submissions' => [
-                'columns'  => ['id', 'submission_code', 'event_id', 'round_id', 'team_id', 'user_id', 'project_title', 'project_description', 'problem_statement', 'proposed_solution', 'github_repo_url', 'current_version', 'status', 'is_locked', 'submitted_at', 'updated_at'],
-                'sql'      => 'SELECT id, submission_code, event_id, round_id, team_id, user_id, project_title, project_description, problem_statement, proposed_solution, github_repo_url, current_version, status, is_locked, submitted_at, updated_at FROM project_submissions WHERE user_id = ? OR team_id IN (SELECT team_id FROM team_members WHERE user_id = ?)',
+                'columns'  => ['id', 'submission_code', 'event_id', 'round_id', 'team_id', 'user_id', 'project_title', 'project_description', 'problem_statement', 'proposed_solution', 'github_repo_url', 'demo_video_url', 'current_version', 'status', 'president_verification_status', 'president_remarks', 'is_locked', 'submitted_at', 'updated_at'],
+                'sql'      => 'SELECT id, submission_code, event_id, round_id, team_id, user_id, project_title, project_description, problem_statement, proposed_solution, github_repo_url, demo_video_url, current_version, status, president_verification_status, president_remarks, is_locked, submitted_at, updated_at FROM project_submissions WHERE user_id = ? OR team_id IN (SELECT team_id FROM team_members WHERE user_id = ?)',
                 'bindings' => [$userId, $userId],
-                'notes'    => 'ONLY the student own or team submissions.',
+                'notes'    => 'ONLY the student own or team submissions (including verification status).',
             ],
             'evaluation_scores' => [
                 'columns'  => ['id', 'event_id', 'round_id', 'submission_id', 'criterion_id', 'marks_awarded', 'max_marks', 'remarks'],
@@ -355,9 +348,9 @@ class ChatPermissionService
             ],
             'laboratory_allocations' => [
                 'columns'  => ['id', 'event_id', 'laboratory_id', 'seat_id', 'assignee_type', 'user_id', 'team_id', 'status', 'allocated_at'],
-                'sql'      => 'SELECT id, event_id, laboratory_id, seat_id, assignee_type, user_id, team_id, status, allocated_at FROM laboratory_allocations WHERE user_id = ? OR team_id IN (SELECT team_id FROM team_members WHERE user_id = ?)',
-                'bindings' => [$userId, $userId],
-                'notes'    => 'ONLY the logged-in student or their team lab allocation.',
+                'sql'      => 'SELECT id, event_id, laboratory_id, seat_id, assignee_type, user_id, team_id, status, allocated_at FROM laboratory_allocations WHERE user_id = ? OR team_id IN (SELECT team_id FROM team_members WHERE user_id = ?) OR team_id IN (SELECT id FROM teams WHERE leader_user_id = ?)',
+                'bindings' => [$userId, $userId, $userId],
+                'notes'    => 'ONLY the logged-in student or their team lab/seat allocation (join laboratories and laboratory_seats for room, floor, seat_label, system_code).',
             ],
             'notifications' => [
                 'columns'  => ['id', 'user_id', 'event_id', 'type', 'title', 'message', 'action_url', 'is_read', 'created_at'],
@@ -469,10 +462,10 @@ class ChatPermissionService
                 'notes'    => 'Event categories.',
             ],
             'events' => [
-                'columns'  => ['id', 'college_id', 'category_id', 'created_by', 'title', 'slug', 'description', 'event_type', 'organizing_department', 'venue', 'start_date', 'end_date', 'registration_start', 'registration_deadline', 'max_participants', 'is_team_event', 'min_team_size', 'max_team_size', 'registration_fee', 'total_rounds', 'status', 'results_published_at', 'marks_revealed', 'created_at'],
-                'sql'      => 'SELECT id, college_id, category_id, created_by, title, slug, description, event_type, organizing_department, venue, start_date, end_date, registration_start, registration_deadline, max_participants, is_team_event, min_team_size, max_team_size, registration_fee, total_rounds, status, results_published_at, marks_revealed, created_at FROM events WHERE id IN (' . $evSub . ')',
+                'columns'  => ['id', 'college_id', 'category_id', 'created_by', 'title', 'slug', 'description', 'event_type', 'organizing_department', 'venue', 'start_date', 'end_date', 'registration_start', 'registration_deadline', 'max_participants', 'is_team_event', 'min_team_size', 'max_team_size', 'registration_fee', 'total_rounds', 'status', 'approval_status', 'requested_status', 'approved_by', 'approved_at', 'approval_remarks', 'results_published_at', 'marks_revealed', 'created_at'],
+                'sql'      => 'SELECT id, college_id, category_id, created_by, title, slug, description, event_type, organizing_department, venue, start_date, end_date, registration_start, registration_deadline, max_participants, is_team_event, min_team_size, max_team_size, registration_fee, total_rounds, status, approval_status, requested_status, approved_by, approved_at, approval_remarks, results_published_at, marks_revealed, created_at FROM events WHERE id IN (' . $evSub . ')',
                 'bindings' => $evBinds,
-                'notes'    => 'Authorized events for this coordinator/college.',
+                'notes'    => 'Authorized events including Super Admin approval status.',
             ],
             'event_rounds' => [
                 'columns'  => ['id', 'event_id', 'round_number', 'round_name', 'description', 'start_date', 'end_date', 'submission_deadline', 'max_marks', 'weightage', 'judges_required', 'qualification_type', 'qualification_value', 'is_final_round', 'rubric_id', 'status'],
@@ -517,10 +510,10 @@ class ChatPermissionService
                 'notes'    => 'Event registrations (kyc_status, approval_status, college_id, user_id, team_id).',
             ],
             'project_submissions' => [
-                'columns'  => ['id', 'submission_code', 'anonymous_eval_code', 'event_id', 'round_id', 'team_id', 'user_id', 'project_title', 'project_description', 'github_repo_url', 'latest_commit_hash', 'current_version', 'status', 'is_locked', 'submitted_at'],
-                'sql'      => 'SELECT id, submission_code, anonymous_eval_code, event_id, round_id, team_id, user_id, project_title, project_description, github_repo_url, latest_commit_hash, current_version, status, is_locked, submitted_at FROM project_submissions WHERE event_id IN (' . $evSub . ')',
+                'columns'  => ['id', 'submission_code', 'anonymous_eval_code', 'event_id', 'round_id', 'team_id', 'user_id', 'project_title', 'project_description', 'github_repo_url', 'demo_video_url', 'latest_commit_hash', 'current_version', 'status', 'president_verification_status', 'verified_by', 'verified_at', 'forwarded_to_judge_by', 'forwarded_to_judge_at', 'president_remarks', 'is_locked', 'submitted_at'],
+                'sql'      => 'SELECT id, submission_code, anonymous_eval_code, event_id, round_id, team_id, user_id, project_title, project_description, github_repo_url, demo_video_url, latest_commit_hash, current_version, status, president_verification_status, verified_by, verified_at, forwarded_to_judge_by, forwarded_to_judge_at, president_remarks, is_locked, submitted_at FROM project_submissions WHERE event_id IN (' . $evSub . ')',
                 'bindings' => $evBinds,
-                'notes'    => 'Submissions in authorized events.',
+                'notes'    => 'Submissions in authorized events including President verification & judge forwarding status.',
             ],
             'duplicate_detection_logs' => [
                 'columns'  => ['id', 'event_id', 'submission_id', 'matched_submission_id', 'match_type', 'similarity_score', 'details', 'review_status', 'reviewed_by', 'reviewed_at', 'detected_at'],
@@ -702,6 +695,66 @@ class ChatPermissionService
             'sql'      => 'SELECT id, user_id, college_id, roll_number, department, academic_year, skills FROM participant_profiles',
             'bindings' => [],
             'notes'    => 'Participant academic profiles.',
+        ];
+        $policies['project_topics'] = [
+            'columns'  => ['id', 'event_id', 'title', 'domain', 'difficulty', 'description', 'suggested_tech_stack', 'created_by', 'created_at'],
+            'sql'      => 'SELECT id, event_id, title, domain, difficulty, description, suggested_tech_stack, created_by, created_at FROM project_topics',
+            'bindings' => [],
+            'notes'    => 'Project problem statements and topics across events.',
+        ];
+        $policies['event_settings'] = [
+            'columns'  => ['id', 'event_id', 'auto_approve_registration', 'require_kyc', 'auto_generate_pass', 'anonymous_evaluation', 'score_aggregation_method', 'tie_breaker_rule', 'allow_late_submission', 'generate_group_credentials'],
+            'sql'      => 'SELECT id, event_id, auto_approve_registration, require_kyc, auto_generate_pass, anonymous_evaluation, score_aggregation_method, tie_breaker_rule, allow_late_submission, generate_group_credentials FROM event_settings',
+            'bindings' => [],
+            'notes'    => 'Per-event workflow configuration flags.',
+        ];
+        $policies['kyc_documents'] = [
+            'columns'  => ['id', 'registration_id', 'user_id', 'document_type', 'verification_status', 'verified_by', 'verified_at', 'remarks', 'created_at'],
+            'sql'      => 'SELECT id, registration_id, user_id, document_type, verification_status, verified_by, verified_at, remarks, created_at FROM kyc_documents',
+            'bindings' => [],
+            'notes'    => 'KYC verification records across registrations.',
+        ];
+        $policies['submission_files'] = [
+            'columns'  => ['id', 'submission_id', 'version_number', 'file_type', 'original_filename', 'mime_type', 'file_size', 'uploaded_by', 'created_at'],
+            'sql'      => 'SELECT id, submission_id, version_number, file_type, original_filename, mime_type, file_size, uploaded_by, created_at FROM submission_files',
+            'bindings' => [],
+            'notes'    => 'Uploaded submission documents and website demo videos (metadata only).',
+        ];
+        $policies['notifications'] = [
+            'columns'  => ['id', 'user_id', 'event_id', 'type', 'title', 'message', 'is_read', 'created_at'],
+            'sql'      => 'SELECT id, user_id, event_id, type, title, message, is_read, created_at FROM notifications',
+            'bindings' => [],
+            'notes'    => 'Platform notification records.',
+        ];
+        $policies['permissions'] = [
+            'columns'  => ['id', 'name', 'module', 'description'],
+            'sql'      => 'SELECT id, name, module, description FROM permissions',
+            'bindings' => [],
+            'notes'    => 'RBAC permission definitions.',
+        ];
+        $policies['role_permissions'] = [
+            'columns'  => ['id', 'role_id', 'permission_id'],
+            'sql'      => 'SELECT id, role_id, permission_id FROM role_permissions',
+            'bindings' => [],
+            'notes'    => 'Role-to-permission assignments.',
+        ];
+        $policies['roles'] = [
+            'columns'  => ['id', 'name', 'display_name', 'description'],
+            'sql'      => 'SELECT id, name, display_name, description FROM roles',
+            'bindings' => [],
+            'notes'    => 'Platform user roles.',
+        ];
+        $policies['user_roles'] = [
+            'columns'  => ['id', 'user_id', 'role_id', 'created_at'],
+            'sql'      => 'SELECT id, user_id, role_id, created_at FROM user_roles',
+            'bindings' => [],
+            'notes'    => 'User-to-role assignments.',
+        ];
+        $policies['system_settings'] = [
+            'columns'  => ['id', 'setting_key', 'setting_value', 'setting_type', 'description', 'updated_at'],
+            'sql'      => "SELECT id, setting_key, setting_value, setting_type, description, updated_at FROM system_settings WHERE setting_key NOT IN ('smtp_pass','gemini_api_key','openai_api_key')",
+            'bindings' => [],
+            'notes'    => 'Non-secret platform settings (API keys and passwords redacted).',
         ];
 
         return $policies;

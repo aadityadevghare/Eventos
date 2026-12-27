@@ -27,11 +27,13 @@ class AIProviderService
     private ?array $dbSettingsCache = null;
     private ?string $lastWorkingGeminiModel = null;
     private ?bool $ollamaReachableCache = null;
+    private ?string $resolvedOllamaModel = null;
 
     public function __construct(array $config = [], ?callable $httpTransport = null)
     {
         $appCfg = function_exists('config') ? config('App') : null;
 
+        $explicitConfigProvider = isset($config['provider']);
         $this->provider = strtolower(trim((string) (
             $config['provider']
             ?? $this->readEnv(['app.aiProvider', 'app_aiProvider', 'AI_PROVIDER'], (string) ($appCfg->aiProvider ?? 'auto'))
@@ -85,11 +87,24 @@ class AIProviderService
         $this->ollamaModel    = $rawOllamaModel !== '' ? $rawOllamaModel : 'gemma3:4b';
         $this->timeoutSeconds = max(5, (int) ($config['timeout'] ?? $this->readEnv(['app.aiTimeout', 'app_aiTimeout', 'AI_TIMEOUT'], '30')));
         $this->httpTransport  = $httpTransport;
+
+        // If runtime config (not explicit test $config) defaulted DB ai_provider to gemini/openai without a key, allow auto fallback to local Ollama
+        if (
+            ! $explicitConfigProvider
+            && (($this->provider === 'gemini' && $this->geminiKey === '') || ($this->provider === 'openai' && $this->openaiKey === ''))
+        ) {
+            $this->provider = 'auto';
+        }
     }
 
     public function isConfigured(): bool
     {
         return $this->resolveActiveProvider() !== null;
+    }
+
+    public function hasHttpTransport(): bool
+    {
+        return $this->httpTransport !== null;
     }
 
     public function getStatus(): array
@@ -98,7 +113,7 @@ class AIProviderService
         $model  = match ($active) {
             'gemini' => $this->geminiModel,
             'openai' => $this->openaiModel,
-            'ollama' => $this->ollamaModel,
+            'ollama' => $this->resolveOllamaModelForLiveUse(),
             default  => '',
         };
 
@@ -241,6 +256,67 @@ class AIProviderService
         return $this->ollamaReachableCache = false;
     }
 
+    private function resolveOllamaModelForLiveUse(): string
+    {
+        if ($this->resolvedOllamaModel !== null && $this->resolvedOllamaModel !== '') {
+            return $this->resolvedOllamaModel;
+        }
+        if ($this->httpTransport !== null) {
+            return $this->ollamaModel;
+        }
+
+        $installed = $this->fetchInstalledOllamaModels();
+        if ($installed !== []) {
+            if (in_array($this->ollamaModel, $installed, true)) {
+                return $this->resolvedOllamaModel = $this->ollamaModel;
+            }
+            return $this->resolvedOllamaModel = $installed[0];
+        }
+
+        return $this->ollamaModel;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function fetchInstalledOllamaModels(): array
+    {
+        if ($this->ollamaBaseUrl === '' || ! function_exists('curl_init')) {
+            return [];
+        }
+
+        $ch = curl_init($this->ollamaBaseUrl . '/api/tags');
+        curl_setopt_array($ch, [
+            CURLOPT_HTTPGET           => true,
+            CURLOPT_HTTPHEADER        => ['Accept: application/json'],
+            CURLOPT_RETURNTRANSFER    => true,
+            CURLOPT_CONNECTTIMEOUT_MS => 400,
+            CURLOPT_TIMEOUT           => 2,
+        ]);
+        $raw    = curl_exec($ch);
+        $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if ($raw === false || $status < 200 || $status >= 300) {
+            return [];
+        }
+
+        $decoded = json_decode((string) $raw, true);
+        if (! is_array($decoded['models'] ?? null)) {
+            return [];
+        }
+
+        $models = [];
+        foreach ($decoded['models'] as $entry) {
+            $name = trim((string) ($entry['name'] ?? $entry['model'] ?? ''));
+            if ($name !== '' && ! preg_match('/embed|nomic|minilm/i', $name)) {
+                $models[] = $name;
+            }
+        }
+
+        return array_values(array_unique($models));
+    }
+
     /**
      * Execute chat completion against a local or self-hosted Ollama /api/chat endpoint.
      */
@@ -258,45 +334,71 @@ class AIProviderService
             }
         }
 
-        $payload = [
-            'model'      => $this->ollamaModel,
-            'messages'   => $formatted,
-            'stream'     => false,
-            'keep_alive' => '30m',
-            'options'    => [
-                'temperature'    => $options['temperature'] ?? 0.35,
-                'repeat_penalty' => 1.15,
-                'num_predict'    => ! empty($options['max_tokens']) ? min(1100, (int) $options['max_tokens']) : 900,
-            ],
-        ];
-        if (! empty($options['json'])) {
-            $payload['format'] = 'json';
-        }
+        $activeModel = $this->httpTransport === null ? $this->resolveOllamaModelForLiveUse() : $this->ollamaModel;
+        $buildPayload = static function (string $modelName) use ($formatted, $options): array {
+            $payload = [
+                'model'      => $modelName,
+                'messages'   => $formatted,
+                'stream'     => false,
+                'keep_alive' => '30m',
+                'options'    => [
+                    // Fixed num_ctx across all turns prevents Ollama from reloading the model KV cache (~40s CPU penalty)
+                    'num_ctx'        => 2048,
+                    'temperature'    => $options['temperature'] ?? 0.35,
+                    'repeat_penalty' => 1.12,
+                    'num_predict'    => ! empty($options['max_tokens']) ? min(600, (int) $options['max_tokens']) : 320,
+                ],
+            ];
+            if (! empty($options['json'])) {
+                $payload['format'] = 'json';
+            }
+            return $payload;
+        };
 
         $url = $this->ollamaBaseUrl . '/api/chat';
-        $res = $this->httpPostJson($url, $payload, [], max(75, $this->timeoutSeconds));
+        $res = $this->httpPostJson($url, $buildPayload($activeModel), [], max(75, $this->timeoutSeconds));
+
+        if (
+            empty($res['ok'])
+            && $this->httpTransport === null
+            && stripos((string) ($res['error'] ?? ''), 'not found') !== false
+        ) {
+            foreach ($this->fetchInstalledOllamaModels() as $altModel) {
+                if ($altModel !== $activeModel) {
+                    $retry = $this->httpPostJson($url, $buildPayload($altModel), [], max(75, $this->timeoutSeconds));
+                    if (! empty($retry['ok'])) {
+                        $activeModel               = $altModel;
+                        $this->resolvedOllamaModel = $altModel;
+                        $res                       = $retry;
+                        break;
+                    }
+                }
+            }
+        }
+
         if (empty($res['ok'])) {
             $errCode = (string) ($res['error_code'] ?? '');
             $errText = (string) ($res['error'] ?? '');
             if ($errCode === 'network_error') {
                 if (stripos($errText, 'timed out') !== false || stripos($errText, 'timeout') !== false) {
                     $res['error_code'] = 'provider_unavailable';
-                    $res['error']      = 'Local Ollama model `' . $this->ollamaModel . '` timed out while preparing the response. Please send your message again now that the model is warm in memory.';
+                    $res['error']      = 'Local Ollama model `' . $activeModel . '` timed out while preparing the response. Please send your message again now that the model is warm in memory.';
                 } else {
                     $res['error'] = 'Local Ollama server is not reachable at ' . $this->ollamaBaseUrl
-                        . '. Install and start Ollama (`ollama serve` and `ollama pull ' . $this->ollamaModel
+                        . '. Install and start Ollama (`ollama serve` and `ollama pull ' . $activeModel
                         . '`), or switch AI Provider to Gemini in Super Admin -> Platform Settings.';
                 }
             } elseif (stripos($errText, 'not found') !== false) {
-                $res['error'] = 'Ollama model `' . $this->ollamaModel . '` is not pulled locally yet. Run `ollama pull '
-                    . $this->ollamaModel . '` and try again.';
+                $res['error'] = 'Ollama model `' . $activeModel . '` is not pulled locally yet. Run `ollama pull '
+                    . $activeModel . '` and try again.';
             }
             return $res;
         }
 
         $body = $res['json'];
         $text = (string) ($body['message']['content'] ?? ($body['response'] ?? ''));
-        if (trim($text) === '') {
+        $text = trim((string) (preg_replace('/<think>[\s\S]*?<\/think>/i', '', $text) ?? $text));
+        if ($text === '') {
             return [
                 'ok'         => false,
                 'error_code' => 'invalid_response',
@@ -306,9 +408,9 @@ class AIProviderService
 
         return [
             'ok'       => true,
-            'content'  => trim($text),
+            'content'  => $text,
             'provider' => 'ollama',
-            'model'    => (string) ($body['model'] ?? $this->ollamaModel),
+            'model'    => (string) ($body['model'] ?? $activeModel),
         ];
     }
 
@@ -367,10 +469,10 @@ class AIProviderService
                 'generationConfig' => $useMinimalThinking ? $genConfigMinimal : $genConfig,
             ];
 
-            $res = $this->httpPostJson($url, $payload, []);
+            $res = $this->httpPostJson($url, $payload, [], 8);
             if (empty($res['ok']) && $useMinimalThinking && (int) ($res['http_status'] ?? 0) === 400) {
                 $payload['generationConfig'] = $genConfig;
-                $res = $this->httpPostJson($url, $payload, []);
+                $res = $this->httpPostJson($url, $payload, [], 8);
             }
             $lastRes = $res;
 
@@ -495,7 +597,7 @@ class AIProviderService
         }
 
         $headers = array_merge(['Content-Type: application/json', 'Accept: application/json'], $extraHeaders);
-        $timeout = $timeoutOverride ?? min(12, $this->timeoutSeconds);
+        $timeout = $timeoutOverride ?? max(20, $this->timeoutSeconds);
 
         if ($this->httpTransport !== null) {
             $transportResult = ($this->httpTransport)($url, $encoded, $headers, $timeout);
@@ -826,7 +928,7 @@ class AIProviderService
             ];
             $res = $this->httpPostJson($url, $payload, [
                 'Authorization: Bearer ' . $this->openaiKey,
-            ]);
+            ], 8);
             if (! empty($res['ok'])) {
                 $decoded = is_array($res['json'] ?? null) ? $res['json'] : [];
                 $b64     = $decoded['data'][0]['b64_json'] ?? '';
@@ -847,7 +949,7 @@ class AIProviderService
                 'instances'  => [['prompt' => $cleanPrompt]],
                 'parameters' => ['sampleCount' => 1, 'aspectRatio' => '16:9'],
             ];
-            $res = $this->httpPostJson($url, $payload, []);
+            $res = $this->httpPostJson($url, $payload, [], 8);
             if (! empty($res['ok'])) {
                 $decoded = is_array($res['json'] ?? null) ? $res['json'] : [];
                 $b64     = $decoded['predictions'][0]['bytesBase64Encoded'] ?? '';
@@ -864,16 +966,74 @@ class AIProviderService
         ];
     }
 
+    public function isAudioTtsAvailable(): bool
+    {
+        return $this->geminiKey !== '' || $this->openaiKey !== '';
+    }
+
     /**
-     * Synthesize natural human speech (MP3) via official OpenAI TTS (`nova` warm female voice)
-     * when `app.openaiApiKey` is configured.
+     * Synthesize natural human speech via Google Gemini Studio TTS (supports Hindi, English,
+     * Marathi, Konkani, Tamil, Telugu, Kannada, Malayalam, Bengali, Gujarati, Punjabi, etc.)
+     * or OpenAI TTS (`nova` warm female voice).
      *
      * @return array{ok: bool, audio_base64?: string, mime?: string}
      */
     public function synthesizeSpeech(string $text): array
     {
         $clean = trim(mb_substr($text, 0, 1200));
-        if ($clean === '' || $this->openaiKey === '') {
+        if ($clean === '' || ($this->geminiKey === '' && $this->openaiKey === '') || $this->httpTransport !== null) {
+            return ['ok' => false];
+        }
+
+        if ($this->geminiKey !== '') {
+            $payload = [
+                'contents'         => [['parts' => [['text' => $clean]]]],
+                'generationConfig' => [
+                    'temperature'        => 0.0,
+                    'responseModalities' => ['AUDIO'],
+                    'speechConfig'       => [
+                        'voiceConfig' => [
+                            'prebuiltVoiceConfig' => ['voiceName' => 'Vindemiatrix'],
+                        ],
+                    ],
+                ],
+            ];
+
+            // Lock strictly ONE single model (`gemini-3.1-flash-tts-preview`) & ONE voice (`Vindemiatrix`) with temperature=0.0 so voice never drifts or switches models
+            foreach (['gemini-3.1-flash-tts-preview'] as $ttsModel) {
+                $url = 'https://generativelanguage.googleapis.com/v1beta/models/'
+                    . rawurlencode($ttsModel)
+                    . ':generateContent?key=' . urlencode($this->geminiKey);
+
+                $res = $this->httpPostJson($url, $payload, [], 20);
+                if (! empty($res['ok'])) {
+                    $inline = $res['json']['candidates'][0]['content']['parts'][0]['inlineData'] ?? [];
+                    $b64    = (string) ($inline['data'] ?? '');
+                    $mime   = strtolower((string) ($inline['mimeType'] ?? 'audio/wav'));
+                    if ($b64 !== '') {
+                        if (str_contains($mime, 'l16') || str_contains($mime, 'pcm')) {
+                            $rate = 24000;
+                            if (preg_match('/rate=(\d+)/', $mime, $rm)) {
+                                $rate = max(8000, (int) $rm[1]);
+                            }
+                            return [
+                                'ok'           => true,
+                                'audio_base64' => $this->pcm16ToWavBase64($b64, $rate),
+                                'mime'         => 'audio/wav',
+                            ];
+                        }
+
+                        return [
+                            'ok'           => true,
+                            'audio_base64' => $b64,
+                            'mime'         => $mime !== '' ? $mime : 'audio/wav',
+                        ];
+                    }
+                }
+            }
+        }
+
+        if ($this->openaiKey === '' || ! function_exists('curl_init')) {
             return ['ok' => false];
         }
 
@@ -885,14 +1045,6 @@ class AIProviderService
             'speed'           => 0.96,
             'response_format' => 'mp3',
         ];
-
-        if ($this->httpTransport !== null) {
-            return ['ok' => false];
-        }
-
-        if (! function_exists('curl_init')) {
-            return ['ok' => false];
-        }
 
         $ch = curl_init($url);
         curl_setopt_array($ch, [
@@ -918,5 +1070,23 @@ class AIProviderService
         }
 
         return ['ok' => false];
+    }
+
+    private function pcm16ToWavBase64(string $pcmBase64, int $sampleRate = 24000): string
+    {
+        $pcm = base64_decode($pcmBase64, true);
+        if ($pcm === false) {
+            return $pcmBase64;
+        }
+        $dataSize = strlen($pcm);
+        $byteRate = $sampleRate * 2;
+        $header   = 'RIFF'
+            . pack('V', 36 + $dataSize)
+            . 'WAVEfmt '
+            . pack('VvvVVvv', 16, 1, 1, $sampleRate, $byteRate, 2, 16)
+            . 'data'
+            . pack('V', $dataSize);
+
+        return base64_encode($header . $pcm);
     }
 }

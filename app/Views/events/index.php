@@ -7,6 +7,12 @@
                 <option value="<?= $st ?>" <?= ($filters['status'] ?? '') === $st ? 'selected' : '' ?>><?= ucwords(str_replace('_', ' ', $st)) ?></option>
             <?php endforeach; ?>
         </select>
+        <select name="approval_status" class="form-select form-select-sm w-auto">
+            <option value="">All Approvals</option>
+            <?php foreach (['pending_approval', 'approved', 'rejected'] as $ap): ?>
+                <option value="<?= $ap ?>" <?= ($filters['approval_status'] ?? '') === $ap ? 'selected' : '' ?>><?= ucwords(str_replace('_', ' ', $ap)) ?></option>
+            <?php endforeach; ?>
+        </select>
         <select name="category" class="form-select form-select-sm w-auto">
             <option value="">All Categories</option>
             <?php foreach ($categories as $cat): ?>
@@ -23,12 +29,13 @@
 <div class="ds-card p-4">
     <div class="table-responsive">
         <table class="table table-ds table-hover">
-            <thead><tr><th>Event</th><th>College / Dept</th><th>Dates</th><th>Rounds</th><th>Participants</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
+            <thead><tr><th>Event</th><th>College / Dept</th><th>Dates</th><th>Rounds</th><th>Participants</th><th>Admin Approval</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
             <tbody>
                 <?php if (empty($events)): ?>
-                    <tr><td colspan="7" class="text-center text-muted py-4">No events match your filters.</td></tr>
+                    <tr><td colspan="8" class="text-center text-muted py-4">No events match your filters.</td></tr>
                 <?php else: ?>
                     <?php foreach ($events as $ev): ?>
+                        <?php $apStatus = $ev['approval_status'] ?? 'approved'; ?>
                         <tr>
                             <td>
                                 <div class="fw-bold"><?= esc($ev['title']) ?></div>
@@ -44,8 +51,26 @@
                             </td>
                             <td><span class="badge bg-light text-dark border"><?= (int) $ev['total_rounds'] ?> Rounds</span></td>
                             <td><span class="badge bg-primary-subtle text-primary"><?= (int) $ev['participant_count'] ?> / <?= (int) $ev['max_participants'] ?></span></td>
+                            <td>
+                                <?= status_badge($apStatus) ?>
+                                <?php if (! empty($ev['approval_remarks']) && $apStatus === 'rejected'): ?>
+                                    <div class="small text-danger mt-1"><?= esc(mb_strimwidth($ev['approval_remarks'], 0, 50, '...')) ?></div>
+                                <?php endif; ?>
+                            </td>
                             <td><?= status_badge($ev['status']) ?></td>
                             <td class="text-end text-nowrap">
+                                <?php if (has_role('super_admin') && $apStatus !== 'approved'): ?>
+                                    <form action="<?= base_url('admin/events/approve/' . $ev['id']) ?>" method="post" class="d-inline">
+                                        <?= csrf_field() ?>
+                                        <button class="btn btn-sm btn-success" title="Approve & Post"><i class="bi bi-check2-circle me-1"></i>Approve</button>
+                                    </form>
+                                    <?php if ($apStatus === 'pending_approval'): ?>
+                                        <form action="<?= base_url('admin/events/reject/' . $ev['id']) ?>" method="post" class="d-inline">
+                                            <?= csrf_field() ?>
+                                            <button class="btn btn-sm btn-outline-danger" data-confirm="Reject this event?"><i class="bi bi-x-circle"></i></button>
+                                        </form>
+                                    <?php endif; ?>
+                                <?php endif; ?>
                                 <a href="<?= base_url('teacher/events/manage/' . $ev['id']) ?>" class="btn btn-sm btn-primary">Manage</a>
                                 <?php if (has_permission('events.edit')): ?>
                                     <a href="<?= base_url('teacher/events/edit/' . $ev['id']) ?>" class="btn btn-sm btn-outline-secondary"><i class="bi bi-pencil"></i></a>

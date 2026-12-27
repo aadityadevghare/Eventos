@@ -61,8 +61,8 @@ $subReturnTo = 'teacher/submissions' . ($activeEventId > 0 ? '?event_id=' . (int
 <div class="ds-card p-4 mb-4">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <div>
-            <h5 class="fw-bold mb-0">Project Submissions, Integrity &amp; Judge Assignment</h5>
-            <div class="small text-muted">Assign submitted projects directly to blind judges or run duplicate &amp; commit checks.</div>
+            <h5 class="fw-bold mb-0">Project Submissions, President Verification &amp; Judge Assignment</h5>
+            <div class="small text-muted">Workflow: Participant submits project + demo video &rarr; College President verifies &rarr; Assign or forward to blind judge</div>
         </div>
         <?php if (has_permission('results.view')): ?>
             <a href="<?= base_url('teacher/results' . ($activeEventId > 0 ? '?event_id=' . (int) $activeEventId : '')) ?>" class="btn btn-sm btn-outline-success">Next: Calculate &amp; Publish Results &rarr;</a>
@@ -75,21 +75,30 @@ $subReturnTo = 'teacher/submissions' . ($activeEventId > 0 ? '?event_id=' . (int
                     <th>Code / Anon ID</th>
                     <th>Project &amp; Team</th>
                     <th>Repository &amp; Files</th>
+                    <th>Demo Video</th>
+                    <th>President Verification &rarr; Judge</th>
                     <th>Status</th>
                     <th style="min-width:250px;">Assigned Judge &amp; Quick Assign</th>
-                    <th class="text-end">Integrity Actions</th>
+                    <th class="text-end">Actions &amp; Integrity</th>
                 </tr>
             </thead>
             <tbody>
                 <?php if (empty($submissions)): ?>
-                    <tr><td colspan="6" class="text-center text-muted py-4">No project submissions yet.</td></tr>
+                    <tr><td colspan="8" class="text-center text-muted py-4">No project submissions yet.</td></tr>
                 <?php else: ?>
+                    <?php
+                    $canVerifyForward = has_role(['college_president', 'super_admin']) || has_permission('submissions.verify_forward');
+                    ?>
                     <?php foreach ($submissions as $s): ?>
                         <?php
                         $sid        = (int) $s['id'];
                         $assigned   = $assignmentsBySubmission[$sid] ?? [];
                         $assignedId = array_map('intval', array_column($assigned, 'judge_user_id'));
                         $subCoi     = $coiMap[$sid] ?? [];
+                        $files      = $filesMap[$sid] ?? [];
+                        $videoFiles = array_values(array_filter($files, static fn ($f) => ($f['file_type'] ?? '') === 'demo_video'));
+                        $docFiles   = array_values(array_filter($files, static fn ($f) => ($f['file_type'] ?? '') !== 'demo_video'));
+                        $pvStatus   = $s['president_verification_status'] ?? 'pending';
                         ?>
                         <tr>
                             <td class="small">
@@ -105,9 +114,68 @@ $subReturnTo = 'teacher/submissions' . ($activeEventId > 0 ? '?event_id=' . (int
                                 <?php if (! empty($s['latest_commit_hash'])): ?>
                                     <div class="text-muted">SHA: <code><?= esc(substr($s['latest_commit_hash'], 0, 12)) ?></code></div>
                                 <?php endif; ?>
-                                <?php foreach (($filesMap[$sid] ?? []) as $f): ?>
+                                <?php foreach ($docFiles as $f): ?>
                                     <div><a href="<?= base_url('teacher/submissions/file/' . $f['id']) ?>"><i class="bi bi-download"></i> <?= esc($f['original_filename']) ?></a></div>
                                 <?php endforeach; ?>
+                            </td>
+                            <td class="small">
+                                <?php if ($videoFiles !== []): ?>
+                                    <?php $latestVid = $videoFiles[0]; ?>
+                                    <button type="button"
+                                            class="btn btn-sm btn-outline-danger preview-demo-btn mb-1"
+                                            data-bs-toggle="modal"
+                                            data-bs-target="#demoVideoModal"
+                                            data-title="<?= esc($s['project_title']) ?>"
+                                            data-src="<?= base_url('teacher/submissions/video/' . (int) $latestVid['id']) ?>"
+                                            data-mime="<?= esc($latestVid['mime_type'] ?: 'video/webm') ?>">
+                                        <i class="bi bi-play-circle-fill me-1"></i>Watch Demo
+                                    </button>
+                                <?php endif; ?>
+                                <?php if (! empty($s['demo_video_url'])): ?>
+                                    <div><a href="<?= esc($s['demo_video_url']) ?>" target="_blank" rel="noopener"><i class="bi bi-link-45deg"></i>Demo Link</a></div>
+                                <?php endif; ?>
+                                <?php if ($videoFiles === [] && empty($s['demo_video_url'])): ?>
+                                    <span class="text-muted">No video</span>
+                                <?php endif; ?>
+                            </td>
+                            <td class="small" style="min-width:225px;">
+                                <div class="mb-1">
+                                    <?= status_badge($pvStatus) ?>
+                                    <?php if (! empty($s['assigned_judges_count']) && (int) $s['assigned_judges_count'] > 0): ?>
+                                        <span class="badge bg-info-subtle text-info border border-info-subtle ms-1"><?= (int) $s['assigned_judges_count'] ?> Judge(s)</span>
+                                    <?php endif; ?>
+                                </div>
+                                <?php if (! empty($s['verifier_name'])): ?>
+                                    <div class="text-muted">Verified: <?= esc($s['verifier_name']) ?></div>
+                                <?php endif; ?>
+                                <?php if (! empty($s['forwarder_name'])): ?>
+                                    <div class="text-muted">Forwarded: <?= esc($s['forwarder_name']) ?></div>
+                                <?php endif; ?>
+                                <?php if ($canVerifyForward): ?>
+                                    <div class="d-flex flex-wrap gap-1 mt-1">
+                                        <?php if ($pvStatus === 'pending' || $pvStatus === 'rejected'): ?>
+                                            <form action="<?= base_url('teacher/submissions/verify/' . (int) $s['id']) ?>" method="post" class="d-inline">
+                                                <?= csrf_field() ?>
+                                                <button class="btn btn-xs btn-sm btn-outline-success py-0 px-2"><i class="bi bi-check2 me-1"></i>Verify</button>
+                                            </form>
+                                        <?php endif; ?>
+                                        <?php if ($pvStatus !== 'rejected'): ?>
+                                            <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 reject-sub-btn" data-bs-toggle="modal" data-bs-target="#rejectSubModal" data-id="<?= (int) $s['id'] ?>" data-title="<?= esc($s['project_title']) ?>">Return</button>
+                                        <?php endif; ?>
+                                    </div>
+                                    <?php if (! empty($judges)): ?>
+                                        <form action="<?= base_url('teacher/submissions/forward-judge/' . (int) $s['id']) ?>" method="post" class="d-flex gap-1 mt-1">
+                                            <?= csrf_field() ?>
+                                            <select name="judge_user_id" class="form-select form-select-sm py-0" required>
+                                                <option value="">Pick Judge...</option>
+                                                <?php foreach ($judges as $jg): ?>
+                                                    <option value="<?= (int) $jg['id'] ?>"><?= esc($jg['name']) ?></option>
+                                                <?php endforeach; ?>
+                                            </select>
+                                            <button class="btn btn-sm btn-primary py-0 px-2 text-nowrap" title="Verify &amp; Forward to Judge">Forward</button>
+                                        </form>
+                                    <?php endif; ?>
+                                <?php endif; ?>
                             </td>
                             <td><?= status_badge($s['status']) ?></td>
                             <td class="small">
@@ -234,7 +302,6 @@ $subReturnTo = 'teacher/submissions' . ($activeEventId > 0 ? '?event_id=' . (int
         </form>
     </div>
 </div>
-
 <?php if (has_permission('judges.create')): ?>
 <div class="modal fade" id="subAddJudgeModal" tabindex="-1">
     <div class="modal-dialog">
@@ -256,10 +323,61 @@ $subReturnTo = 'teacher/submissions' . ($activeEventId > 0 ? '?event_id=' . (int
 </div>
 <?php endif; ?>
 
+<div class="modal fade" id="demoVideoModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Working Website Demo Video: <span id="demoVideoTitle"></span></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <video id="demoVideoPlayer" controls class="w-100 rounded bg-dark" style="max-height:460px;"></video>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="rejectSubModal" tabindex="-1">
+    <div class="modal-dialog">
+        <form id="rejectSubForm" method="post" class="modal-content">
+            <?= csrf_field() ?>
+            <div class="modal-header"><h5 class="modal-title fw-bold">Return Submission for Revision</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+                <p class="small text-muted mb-2">Project: <strong id="rejectSubTitle"></strong></p>
+                <label class="form-label small fw-semibold">Remarks for Participant *</label>
+                <textarea name="president_remarks" class="form-control" rows="3" required placeholder="Explain what must be fixed before forwarding to a judge..."></textarea>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-danger">Return Submission</button></div>
+        </form>
+    </div>
+</div>
+
 <script>
 document.querySelectorAll('.reopen-sub-btn').forEach((b) => {
     b.addEventListener('click', () => {
         document.getElementById('reopenSubForm').action = '<?= base_url('teacher/submissions/reopen/') ?>' + b.dataset.id;
     });
 });
+document.querySelectorAll('.reject-sub-btn').forEach((b) => {
+    b.addEventListener('click', () => {
+        document.getElementById('rejectSubForm').action = '<?= base_url('teacher/submissions/reject-verification/') ?>' + b.dataset.id;
+        document.getElementById('rejectSubTitle').textContent = b.dataset.title || '';
+    });
+});
+const demoModal = document.getElementById('demoVideoModal');
+const demoPlayer = document.getElementById('demoVideoPlayer');
+if (demoModal && demoPlayer) {
+    document.querySelectorAll('.preview-demo-btn').forEach((b) => {
+        b.addEventListener('click', () => {
+            document.getElementById('demoVideoTitle').textContent = b.dataset.title || '';
+            demoPlayer.src = b.dataset.src || '';
+            demoPlayer.load();
+        });
+    });
+    demoModal.addEventListener('hidden.bs.modal', () => {
+        demoPlayer.pause();
+        demoPlayer.removeAttribute('src');
+        demoPlayer.load();
+    });
+}
 </script>

@@ -143,4 +143,71 @@ abstract class BaseController extends Controller
 
         return $fallbackUrl;
     }
+
+    /**
+     * Stream a private uploaded video inline with HTTP byte-range support so
+     * HTML5 <video controls> seeking works cleanly without exposing disk paths.
+     */
+    protected function streamPrivateMedia(array $file, ?string $safeFilename = null): ResponseInterface
+    {
+        $fullPath = WRITEPATH . 'uploads/' . ltrim((string) ($file['file_path'] ?? ''), '/');
+        if (! is_file($fullPath)) {
+            return $this->response->setStatusCode(404)->setBody('Media file not found.');
+        }
+
+        $ext     = strtolower(pathinfo((string) ($file['original_filename'] ?? $fullPath), PATHINFO_EXTENSION));
+        $mimeMap = [
+            'webm' => 'video/webm',
+            'mp4'  => 'video/mp4',
+            'mov'  => 'video/quicktime',
+            'mkv'  => 'video/x-matroska',
+            'ogg'  => 'video/ogg',
+        ];
+        $mime = trim((string) ($file['mime_type'] ?? ''));
+        if ($mime === '' || ! str_starts_with($mime, 'video/')) {
+            $mime = $mimeMap[$ext] ?? 'video/webm';
+        }
+
+        $size  = (int) filesize($fullPath);
+        $name  = $safeFilename ?: (string) ($file['original_filename'] ?? ('demo.' . ($ext ?: 'webm')));
+        $range = $this->request->getHeaderLine('Range');
+
+        $this->response
+            ->setHeader('Content-Type', $mime)
+            ->setHeader('Accept-Ranges', 'bytes')
+            ->setHeader('Content-Disposition', 'inline; filename="' . str_replace('"', '', basename($name)) . '"')
+            ->setHeader('Cache-Control', 'private, max-age=3600');
+
+        $start = 0;
+        $end   = max(0, $size - 1);
+        $code  = 200;
+
+        if ($range !== '' && preg_match('/bytes=(\d*)-(\d*)/i', $range, $m)) {
+            $rStart = $m[1] !== '' ? (int) $m[1] : 0;
+            $rEnd   = $m[2] !== '' ? (int) $m[2] : $end;
+            if ($rStart > $end || $rStart > $rEnd) {
+                return $this->response->setStatusCode(416)->setHeader('Content-Range', "bytes */{$size}");
+            }
+            $start = max(0, $rStart);
+            $end   = min($end, $rEnd);
+            $code  = 206;
+            $this->response->setHeader('Content-Range', "bytes {$start}-{$end}/{$size}");
+        }
+
+        $length = max(0, ($end - $start) + 1);
+        $fp     = fopen($fullPath, 'rb');
+        if ($fp === false) {
+            return $this->response->setStatusCode(500)->setBody('Unable to read media stream.');
+        }
+        if ($start > 0) {
+            fseek($fp, $start);
+        }
+        $bytes = $length > 0 ? (string) fread($fp, $length) : '';
+        fclose($fp);
+
+        return $this->response
+            ->setStatusCode($code)
+            ->setHeader('Content-Length', (string) strlen($bytes))
+            ->setBody($bytes);
+    }
 }

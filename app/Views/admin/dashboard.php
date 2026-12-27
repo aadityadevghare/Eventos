@@ -80,6 +80,65 @@
     <?php endforeach; ?>
 </div>
 
+<div class="ds-card p-4 mb-4 <?= ! empty($pendingEvents) ? 'border-warning' : '' ?>">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+            <h5 class="fw-bold mb-0"><i class="bi bi-shield-check text-warning me-2"></i>Event Approval Queue (Super Admin Gate)</h5>
+            <div class="small text-muted">Events created by College Presidents or organizers stay hidden until you approve or reject them.</div>
+        </div>
+        <span class="badge <?= ! empty($pendingEvents) ? 'bg-warning text-dark' : 'bg-success-subtle text-success' ?>">
+            <?= (int) ($pendingEventsCount ?? count($pendingEvents ?? [])) ?> Pending Approval
+        </span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-ds table-sm align-middle mb-0">
+            <thead>
+                <tr><th>Event &amp; Venue</th><th>College</th><th>Created By</th><th>Dates</th><th>Target Status</th><th class="text-end">Super Admin Decision</th></tr>
+            </thead>
+            <tbody>
+                <?php if (empty($pendingEvents)): ?>
+                    <tr><td colspan="6" class="text-center text-muted py-3">No events are currently waiting for Super Admin approval.</td></tr>
+                <?php else: ?>
+                    <?php foreach ($pendingEvents as $pe): ?>
+                        <tr>
+                            <td>
+                                <div class="fw-bold"><?= esc($pe['title']) ?></div>
+                                <div class="small text-muted"><?= esc($pe['category_name'] ?? ucfirst($pe['event_type'])) ?> &middot; <?= esc($pe['venue']) ?></div>
+                            </td>
+                            <td class="small"><?= esc($pe['college_name'] ?? '—') ?></td>
+                            <td class="small">
+                                <div class="fw-semibold"><?= esc($pe['creator_name'] ?? '—') ?></div>
+                                <div class="text-muted"><?= esc($pe['creator_role'] ?? 'Organizer') ?></div>
+                            </td>
+                            <td class="small text-nowrap"><?= format_ist($pe['start_date'], 'd M Y', false) ?></td>
+                            <td>
+                                <form action="<?= base_url('admin/events/approve/' . $pe['id']) ?>" method="post" class="d-inline-flex gap-1 align-items-center" id="approveEvForm<?= (int) $pe['id'] ?>">
+                                    <?= csrf_field() ?>
+                                    <select name="target_status" class="form-select form-select-sm w-auto">
+                                        <?php $reqSt = $pe['requested_status'] ?: 'registration_open'; ?>
+                                        <?php foreach (['registration_open', 'upcoming', 'ongoing'] as $stOpt): ?>
+                                            <option value="<?= $stOpt ?>" <?= $reqSt === $stOpt ? 'selected' : '' ?>><?= ucwords(str_replace('_', ' ', $stOpt)) ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </form>
+                            </td>
+                            <td class="text-end text-nowrap">
+                                <button type="submit" form="approveEvForm<?= (int) $pe['id'] ?>" class="btn btn-sm btn-success">
+                                    <i class="bi bi-check2-circle me-1"></i>Approve &amp; Post
+                                </button>
+                                <button type="button" class="btn btn-sm btn-outline-danger reject-ev-btn" data-bs-toggle="modal" data-bs-target="#rejectEventModal" data-id="<?= (int) $pe['id'] ?>" data-title="<?= esc($pe['title']) ?>">
+                                    <i class="bi bi-x-circle me-1"></i>Reject
+                                </button>
+                                <a href="<?= base_url('teacher/events/manage/' . $pe['id']) ?>" class="btn btn-sm btn-outline-secondary">Inspect</a>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                <?php endif; ?>
+            </tbody>
+        </table>
+    </div>
+</div>
+
 <div class="row g-4 mb-4">
     <div class="col-lg-5">
         <div class="ds-card p-4 h-100">
@@ -100,17 +159,18 @@
             <div class="table-responsive">
                 <table class="table table-ds table-sm mb-0">
                     <thead>
-                        <tr><th>Event</th><th>College</th><th>Rounds</th><th>Status</th></tr>
+                        <tr><th>Event</th><th>College</th><th>Rounds</th><th>Approval</th><th>Status</th></tr>
                     </thead>
                     <tbody>
                         <?php if (empty($recentEvents)): ?>
-                            <tr><td colspan="4" class="text-center text-muted py-4">No events found.</td></tr>
+                            <tr><td colspan="5" class="text-center text-muted py-4">No events found.</td></tr>
                         <?php else: ?>
                             <?php foreach ($recentEvents as $ev): ?>
                                 <tr>
                                     <td class="fw-semibold"><?= esc($ev['title']) ?></td>
                                     <td class="small text-muted"><?= esc($ev['college_name'] ?? '—') ?></td>
                                     <td><span class="badge bg-light text-dark border"><?= (int) $ev['total_rounds'] ?></span></td>
+                                    <td><?= status_badge($ev['approval_status'] ?? 'approved') ?></td>
                                     <td><?= status_badge($ev['status']) ?></td>
                                 </tr>
                             <?php endforeach; ?>
@@ -152,8 +212,36 @@
     </div>
 </div>
 
+<div class="modal fade" id="rejectEventModal" tabindex="-1">
+    <div class="modal-dialog">
+        <form id="rejectEventForm" method="post" class="modal-content">
+            <?= csrf_field() ?>
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Reject Event Posting</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <p class="small text-muted mb-2">Event: <strong id="rejectEventTitle"></strong></p>
+                <label class="form-label small fw-semibold">Reason / Feedback for College President *</label>
+                <textarea name="approval_remarks" class="form-control" rows="3" required placeholder="Explain what must be revised before Super Admin approves..."></textarea>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-danger">Confirm Reject</button>
+            </div>
+        </form>
+    </div>
+</div>
+
 <script>
 document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('.reject-ev-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            document.getElementById('rejectEventForm').action = '<?= base_url('admin/events/reject/') ?>' + btn.dataset.id;
+            document.getElementById('rejectEventTitle').textContent = btn.dataset.title || '';
+        });
+    });
+
     const ctx = document.getElementById('adminRoleChart');
     if (!ctx) return;
     const rows = <?= json_encode($roleCounts) ?>;

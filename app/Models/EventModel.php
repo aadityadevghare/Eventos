@@ -35,6 +35,11 @@ class EventModel extends Model
         'registration_fee',
         'total_rounds',
         'status',
+        'approval_status',
+        'requested_status',
+        'approved_by',
+        'approved_at',
+        'approval_remarks',
         'results_published_at',
         'marks_revealed',
         'is_active',
@@ -50,6 +55,7 @@ class EventModel extends Model
             ->join('colleges c', 'c.id = e.college_id', 'left')
             ->join('event_categories ec', 'ec.id = e.category_id', 'left')
             ->where('e.deleted_at IS NULL', null, false)
+            ->where('e.approval_status', 'approved')
             ->whereIn('e.status', ['upcoming', 'registration_open', 'ongoing', 'evaluation', 'results_published'])
             ->orderBy('e.start_date', 'ASC')
             ->limit($limit)
@@ -69,14 +75,18 @@ class EventModel extends Model
     public function getFilteredEvents(?int $collegeId, bool $isSuperAdmin, array $filters = []): array
     {
         $b = $this->db->table($this->table . ' e')
-            ->select('e.*, c.name AS college_name, ec.name AS category_name, u.name AS creator_name, (SELECT COUNT(*) FROM registrations r WHERE r.event_id = e.id AND r.approval_status = "approved") AS participant_count')
+            ->select('e.*, c.name AS college_name, ec.name AS category_name, u.name AS creator_name, ap.name AS approver_name, (SELECT COUNT(*) FROM registrations r WHERE r.event_id = e.id AND r.approval_status = "approved") AS participant_count')
             ->join('colleges c', 'c.id = e.college_id', 'left')
             ->join('event_categories ec', 'ec.id = e.category_id', 'left')
             ->join('users u', 'u.id = e.created_by', 'left')
+            ->join('users ap', 'ap.id = e.approved_by', 'left')
             ->where('e.deleted_at IS NULL', null, false);
 
         if ($collegeId && ! $isSuperAdmin) {
             $b->where('e.college_id', $collegeId);
+        }
+        if (! empty($filters['approval_status'])) {
+            $b->where('e.approval_status', (string) $filters['approval_status']);
         }
         if (! empty($filters['status'])) {
             $b->where('e.status', (string) $filters['status']);
@@ -123,14 +133,38 @@ class EventModel extends Model
     public function getRecentWithDetails(int $limit = 6): array
     {
         return $this->db->table($this->table . ' e')
-            ->select('e.*, c.name AS college_name, u.name AS creator_name')
+            ->select('e.*, c.name AS college_name, u.name AS creator_name, ap.name AS approver_name')
             ->join('colleges c', 'c.id = e.college_id', 'left')
             ->join('users u', 'u.id = e.created_by', 'left')
+            ->join('users ap', 'ap.id = e.approved_by', 'left')
             ->where('e.deleted_at IS NULL', null, false)
             ->orderBy('e.created_at', 'DESC')
             ->limit($limit)
             ->get()
             ->getResultArray();
+    }
+
+    public function getPendingApprovalEvents(): array
+    {
+        return $this->db->table($this->table . ' e')
+            ->select('e.*, c.name AS college_name, ec.name AS category_name, u.name AS creator_name, r.display_name AS creator_role')
+            ->join('colleges c', 'c.id = e.college_id', 'left')
+            ->join('event_categories ec', 'ec.id = e.category_id', 'left')
+            ->join('users u', 'u.id = e.created_by', 'left')
+            ->join('roles r', 'r.id = u.role_id', 'left')
+            ->where('e.deleted_at IS NULL', null, false)
+            ->where('e.approval_status', 'pending_approval')
+            ->orderBy('e.created_at', 'DESC')
+            ->get()
+            ->getResultArray();
+    }
+
+    public function countPendingApproval(): int
+    {
+        return (int) $this->db->table($this->table)
+            ->where('deleted_at IS NULL', null, false)
+            ->where('approval_status', 'pending_approval')
+            ->countAllResults();
     }
 
     public function countTotal(): int
@@ -141,6 +175,7 @@ class EventModel extends Model
     public function countActiveNow(): int
     {
         return (int) $this->db->table($this->table)
+            ->where('approval_status', 'approved')
             ->whereIn('status', ['registration_open', 'ongoing', 'evaluation'])
             ->where('deleted_at IS NULL', null, false)
             ->countAllResults();
@@ -154,9 +189,11 @@ class EventModel extends Model
     public function findActiveWithDetails(int $eventId): ?array
     {
         $row = $this->db->table($this->table . ' e')
-            ->select('e.*, c.name AS college_name, ec.name AS category_name')
+            ->select('e.*, c.name AS college_name, ec.name AS category_name, u.name AS creator_name, ap.name AS approver_name')
             ->join('colleges c', 'c.id = e.college_id', 'left')
             ->join('event_categories ec', 'ec.id = e.category_id', 'left')
+            ->join('users u', 'u.id = e.created_by', 'left')
+            ->join('users ap', 'ap.id = e.approved_by', 'left')
             ->where('e.id', $eventId)
             ->where('e.deleted_at IS NULL', null, false)
             ->get()
@@ -230,6 +267,7 @@ class EventModel extends Model
             ->join('event_categories ec', 'ec.id = e.category_id', 'left')
             ->where('e.deleted_at IS NULL', null, false)
             ->where('e.is_active', 1)
+            ->where('e.approval_status', 'approved')
             ->whereIn('e.status', ['upcoming', 'registration_open', 'ongoing', 'evaluation', 'results_published'])
             ->orderBy('e.start_date', 'ASC')
             ->get()

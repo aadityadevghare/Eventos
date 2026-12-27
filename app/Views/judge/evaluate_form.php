@@ -68,10 +68,29 @@ $isStarred = (int) ($assignment['is_shortlisted'] ?? 0) === 1;
                 <?php endif; ?>
             </div>
 
-            <?php if (! empty($files)): ?>
+            <?php
+            $demoVideos = array_values(array_filter($files ?? [], static fn ($f) => ($f['file_type'] ?? '') === 'demo_video'));
+            $docFiles   = array_values(array_filter($files ?? [], static fn ($f) => ($f['file_type'] ?? '') !== 'demo_video'));
+            ?>
+            <?php if ($demoVideos !== [] || ! empty($assignment['demo_video_url'])): ?>
+                <div class="p-3 rounded-3 bg-light border small mb-3">
+                    <div class="fw-bold mb-2"><i class="bi bi-camera-video-fill text-danger me-1"></i>Working Website Demo Video (Blind Review)</div>
+                    <?php foreach ($demoVideos as $vf): ?>
+                        <video controls preload="metadata" class="w-100 rounded border bg-dark mb-1" style="max-height:240px;">
+                            <source src="<?= base_url('judge/evaluate/' . (int) $assignment['id'] . '/video/' . (int) $vf['id']) ?>" type="<?= esc($vf['mime_type'] ?? 'video/webm') ?>">
+                        </video>
+                        <div class="text-muted mb-1">Recorded Demo v<?= (int) $vf['version_number'] ?> (<?= number_format(((int) ($vf['file_size'] ?? 0)) / 1048576, 2) ?> MB)</div>
+                    <?php endforeach; ?>
+                    <?php if (! empty($assignment['demo_video_url'])): ?>
+                        <div class="mt-1"><a href="<?= esc($assignment['demo_video_url']) ?>" target="_blank" rel="noopener"><i class="bi bi-play-btn me-1"></i>Watch Hosted Website Demo</a></div>
+                    <?php endif; ?>
+                </div>
+            <?php endif; ?>
+
+            <?php if ($docFiles !== []): ?>
                 <div>
                     <h6 class="fw-bold small text-uppercase text-muted">Permitted Project Documents (Anonymized)</h6>
-                    <?php foreach ($files as $f): ?>
+                    <?php foreach ($docFiles as $f): ?>
                         <a href="<?= base_url('judge/evaluate/' . $assignment['id'] . '/file/' . $f['id']) ?>" class="btn btn-sm btn-outline-primary me-1 mb-1">
                             <i class="bi bi-file-earmark-arrow-down me-1"></i><?= esc(ucfirst($f['file_type'])) ?> v<?= (int) $f['version_number'] ?>
                         </a>

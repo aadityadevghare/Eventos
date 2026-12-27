@@ -30,11 +30,14 @@ class SubmissionController extends BaseController
 
     public function index(): string
     {
-        $eventId     = (int) ($this->request->getGet('event_id') ?: 0);
-        $events      = $this->eventModel->getAllActiveEvents();
-        $submissions = $this->submissionModel->getTeacherMonitorList($eventId);
-        $duplicates  = $this->submissionModel->getDuplicateLogs($eventId);
-        $flags       = $this->submissionModel->getSubmissionFlags(50);
+        $eventId      = (int) ($this->request->getGet('event_id') ?: 0);
+        $isSuperAdmin = has_role('super_admin');
+        $collegeId    = $this->currentCollegeId();
+        $events       = $this->eventModel->getFilteredEvents($collegeId, $isSuperAdmin);
+        $submissions  = $this->submissionModel->getTeacherMonitorList($eventId, $collegeId, $isSuperAdmin);
+        $duplicates   = $this->submissionModel->getDuplicateLogs($eventId);
+        $flags        = $this->submissionModel->getSubmissionFlags(50);
+        $judges       = $this->userModel->getJudgesWithWorkload();
 
         $filesMap = [];
         foreach ($submissions as $s) {
@@ -57,8 +60,8 @@ class SubmissionController extends BaseController
         }
 
         return $this->appTemplate('teacher/submissions', [
-            'pageTitle'               => 'Submissions, Integrity & Judge Assignment',
-            'pageSubtitle'            => 'Inspect submissions, manage deadline locks, review duplicates, and assign projects to blind judges',
+            'pageTitle'               => 'Submissions, President Verification & Judge Routing',
+            'pageSubtitle'            => 'Watch demo videos, verify submissions as College President, forward to judges, and run integrity checks',
             'events'                  => $events,
             'submissions'             => $submissions,
             'duplicates'              => $duplicates,
@@ -139,6 +142,179 @@ class SubmissionController extends BaseController
 
         $this->audit->log('repo.verify', 'submissions', "Repository verification on submission #{$submissionId}: " . $res['message'], 'project_submissions', $submissionId);
         return redirect()->back()->with($res['ok'] ? ($res['changed'] ? 'warning' : 'success') : 'warning', $res['message']);
+    }
+
+    public function verifyByPresident(int $submissionId)
+    {
+        if (! has_role(['college_president', 'super_admin']) && ! has_permission('submissions.verify_forward')) {
+            return redirect()->back()->with('error', 'Only the College President can verify submissions.');
+        }
+
+        $sub = $this->submissionModel->find($submissionId);
+        if (! $sub) {
+            return redirect()->back()->with('error', 'Submission not found.');
+        }
+
+        $event = $this->eventModel->findActive((int) $sub['event_id']);
+        if (! has_role('super_admin') && $this->currentCollegeId() && $event && (int) $event['college_id'] !== $this->currentCollegeId()) {
+            return redirect()->back()->with('error', 'You can only verify submissions for your college events.');
+        }
+
+        $now     = date('Y-m-d H:i:s');
+        $remarks = trim((string) $this->request->getPost('president_remarks'));
+
+        $this->submissionModel->update($submissionId, [
+            'president_verification_status' => 'verified',
+            'verified_by'                   => $this->currentUserId(),
+            'verified_at'                   => $now,
+            'president_remarks'             => $remarks !== '' ? $remarks : ($sub['president_remarks'] ?? null),
+            'updated_at'                    => $now,
+        ]);
+
+        $this->notifier->send(
+            (int) $sub['user_id'],
+            'Submission Verified by College President',
+            'Your project "' . $sub['project_title'] . '" passed College President verification and is ready to be forwarded to a judge.',
+            'success',
+            (int) $sub['event_id'],
+            '/student/submissions'
+        );
+
+        $this->audit->log('submission.president_verify', 'submissions', "College President verified submission #{$submissionId}", 'project_submissions', $submissionId);
+        return redirect()->back()->with('success', 'Submission ' . $sub['submission_code'] . ' verified. Now select a judge to forward it for evaluation.');
+    }
+
+    public function forwardToJudge(int $submissionId)
+    {
+        if (! has_role(['college_president', 'super_admin']) && ! has_permission('submissions.verify_forward')) {
+            return redirect()->back()->with('error', 'Only the College President can verify and forward submissions to a judge.');
+        }
+
+        $sub     = $this->submissionModel->find($submissionId);
+        $judgeId = (int) $this->request->getPost('judge_user_id');
+        if (! $sub || $judgeId <= 0) {
+            return redirect()->back()->with('error', 'Select a valid judge before forwarding.');
+        }
+
+        $event = $this->eventModel->findActive((int) $sub['event_id']);
+        if (! has_role('super_admin') && $this->currentCollegeId() && $event && (int) $event['college_id'] !== $this->currentCollegeId()) {
+            return redirect()->back()->with('error', 'You can only forward submissions for your college events.');
+        }
+
+        if ($this->judgeAssignmentModel->assignmentExists((int) $sub['round_id'], $judgeId, $submissionId)) {
+            return redirect()->back()->with('warning', 'This judge is already assigned to submission ' . $sub['anonymous_eval_code'] . '.');
+        }
+
+        $coiReason = $this->judgeAssignmentModel->checkConflictOfInterest($judgeId, $submissionId);
+        $forceCoi  = (bool) $this->request->getPost('force_coi');
+        if ($coiReason !== null && ! $forceCoi) {
+            return redirect()->back()->with('error', "Conflict of Interest Guard triggered for {$sub['anonymous_eval_code']}: {$coiReason}. Pick another judge or enable COI override.");
+        }
+
+        $now     = date('Y-m-d H:i:s');
+        $remarks = trim((string) $this->request->getPost('president_remarks'));
+
+        $this->db->transStart();
+        $this->submissionModel->update($submissionId, [
+            'president_verification_status' => 'forwarded_to_judge',
+            'verified_by'                   => $sub['verified_by'] ?: $this->currentUserId(),
+            'verified_at'                   => $sub['verified_at'] ?: $now,
+            'forwarded_to_judge_by'         => $this->currentUserId(),
+            'forwarded_to_judge_at'         => $now,
+            'president_remarks'             => $remarks !== '' ? $remarks : ($sub['president_remarks'] ?? null),
+            'updated_at'                    => $now,
+        ]);
+
+        $this->judgeAssignmentModel->insert([
+            'event_id'          => (int) $sub['event_id'],
+            'round_id'          => (int) $sub['round_id'],
+            'judge_user_id'     => $judgeId,
+            'submission_id'     => $submissionId,
+            'assigned_by'       => $this->currentUserId(),
+            'assignment_status' => 'assigned',
+            'assigned_at'       => $now,
+        ]);
+        $this->db->transComplete();
+
+        $this->notifier->send(
+            $judgeId,
+            'Verified Project Forwarded to You',
+            'College President verified and forwarded anonymous project ' . $sub['anonymous_eval_code'] . ' for your blind evaluation.',
+            'evaluation',
+            (int) $sub['event_id'],
+            '/judge/evaluations'
+        );
+        $this->notifier->send(
+            (int) $sub['user_id'],
+            'Submission Forwarded to Judge',
+            'Your project "' . $sub['project_title'] . '" was verified by the College President and forwarded to the judging panel.',
+            'info',
+            (int) $sub['event_id'],
+            '/student/submissions'
+        );
+
+        $this->audit->log(
+            'submission.forward_judge',
+            'submissions',
+            "College President verified & forwarded submission #{$submissionId} ({$sub['anonymous_eval_code']}) to judge #{$judgeId}",
+            'project_submissions',
+            $submissionId
+        );
+
+        return redirect()->back()->with(
+            $coiReason ? 'warning' : 'success',
+            "Submission {$sub['submission_code']} ({$sub['anonymous_eval_code']}) verified and forwarded to judge." . ($coiReason ? " (COI overridden: {$coiReason})" : '')
+        );
+    }
+
+    public function rejectByPresident(int $submissionId)
+    {
+        if (! has_role(['college_president', 'super_admin']) && ! has_permission('submissions.verify_forward')) {
+            return redirect()->back()->with('error', 'Only the College President can reject submissions.');
+        }
+
+        $sub = $this->submissionModel->find($submissionId);
+        if (! $sub) {
+            return redirect()->back()->with('error', 'Submission not found.');
+        }
+
+        $remarks = trim((string) $this->request->getPost('president_remarks')) ?: 'Returned by College President for revision before judge forwarding.';
+        $now     = date('Y-m-d H:i:s');
+
+        $this->submissionModel->update($submissionId, [
+            'president_verification_status' => 'rejected',
+            'verified_by'                   => $this->currentUserId(),
+            'verified_at'                   => $now,
+            'president_remarks'             => $remarks,
+            'status'                        => 'reopened',
+            'is_locked'                     => 0,
+            'reopened_by'                   => $this->currentUserId(),
+            'reopen_reason'                 => $remarks,
+            'reopened_at'                   => $now,
+            'updated_at'                    => $now,
+        ]);
+
+        $this->notifier->send(
+            (int) $sub['user_id'],
+            'Submission Returned by College President',
+            'Your submission "' . $sub['project_title'] . '" needs revision before going to a judge. Remarks: ' . $remarks,
+            'warning',
+            (int) $sub['event_id'],
+            '/student/submissions'
+        );
+
+        $this->audit->log('submission.president_reject', 'submissions', "College President returned submission #{$submissionId}: {$remarks}", 'project_submissions', $submissionId);
+        return redirect()->back()->with('warning', 'Submission returned to participant with feedback.');
+    }
+
+    public function streamVideo(int $fileId)
+    {
+        $file = $this->submissionModel->findFileById($fileId);
+        if (! $file || ($file['file_type'] ?? '') !== 'demo_video') {
+            return $this->response->setStatusCode(404)->setBody('Demo video not found.');
+        }
+
+        return $this->streamPrivateMedia($file);
     }
 
     public function downloadFile(int $fileId)

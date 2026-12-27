@@ -7,9 +7,13 @@
     </div>
     <div class="d-flex flex-wrap gap-2">
         <a href="<?= base_url('teacher/workflow') ?>" class="btn btn-primary btn-sm px-3"><i class="bi bi-diagram-3-fill me-1"></i> Event Workflow Pipeline</a>
-        <a href="<?= base_url('teacher/submissions') ?>" class="btn btn-outline-primary btn-sm px-3"><i class="bi bi-folder-check me-1"></i> Submissions &amp; Judges</a>
+        <?php if (has_permission('events.create')): ?>
+            <a href="<?= base_url('teacher/events/create') ?>" class="btn btn-outline-primary btn-sm px-3"><i class="bi bi-plus-circle me-1"></i> Create Event</a>
+        <?php endif; ?>
+        <a href="<?= base_url('teacher/submissions') ?>" class="btn btn-outline-primary btn-sm px-3"><i class="bi bi-folder-check me-1"></i> Verify &amp; Judge Routing</a>
         <a href="<?= base_url('teacher/results') ?>" class="btn btn-outline-primary btn-sm px-3"><i class="bi bi-trophy me-1"></i> Results</a>
         <a href="<?= base_url('certificates') ?>" class="btn btn-outline-primary btn-sm px-3"><i class="bi bi-award me-1"></i> Certificates</a>
+        <a href="<?= base_url('expenses') ?>" class="btn btn-outline-primary btn-sm px-3"><i class="bi bi-receipt me-1"></i> Expenses</a>
         <a href="<?= base_url('reports') ?>" class="btn btn-outline-secondary btn-sm px-3"><i class="bi bi-graph-up-arrow me-1"></i> Reports</a>
     </div>
 </div>
@@ -53,15 +57,16 @@
             </div>
             <div class="table-responsive">
                 <table class="table table-ds align-middle">
-                    <thead><tr><th>Event</th><th>Reg / Subs</th><th>Judging / Certs</th><th>Status</th><th class="text-end">Workflow</th></tr></thead>
+                    <thead><tr><th>Event</th><th>Reg / Subs</th><th>Judging / Certs</th><th>Admin Approval</th><th>Status</th><th class="text-end">Workflow</th></tr></thead>
                     <tbody>
                         <?php if (empty($events)): ?>
-                            <tr><td colspan="5" class="text-center text-muted py-4">No events found for your college.</td></tr>
+                            <tr><td colspan="6" class="text-center text-muted py-4">No events found for your college.</td></tr>
                         <?php else: ?>
                             <?php foreach ($events as $ev): ?>
+                                <?php $apSt = $ev['approval_status'] ?? 'approved'; ?>
                                 <tr>
                                     <td class="fw-semibold">
-                                        <?= esc($ev['title']) ?>
+                                        <a href="<?= base_url('teacher/events/manage/' . $ev['id']) ?>" class="text-decoration-none"><?= esc($ev['title']) ?></a>
                                         <div class="small text-muted fw-normal"><?= esc($ev['venue']) ?> &middot; Coord: <?= esc($ev['coordinator_name'] ?? '—') ?></div>
                                     </td>
                                     <td class="small">
@@ -71,6 +76,12 @@
                                     <td class="small">
                                         <span class="badge bg-light text-dark border"><?= (int) ($ev['completed_evals'] ?? 0) ?>/<?= (int) ($ev['assigned_evals'] ?? 0) ?> Scored</span>
                                         <span class="badge bg-success-subtle text-success"><?= (int) ($ev['certificate_count'] ?? 0) ?> Cert</span>
+                                    </td>
+                                    <td>
+                                        <?= status_badge($apSt) ?>
+                                        <?php if ($apSt === 'rejected' && ! empty($ev['approval_remarks'])): ?>
+                                            <div class="small text-danger"><?= esc(mb_strimwidth($ev['approval_remarks'], 0, 40, '...')) ?></div>
+                                        <?php endif; ?>
                                     </td>
                                     <td><?= status_badge($ev['status']) ?></td>
                                     <td class="text-end text-nowrap">
@@ -105,5 +116,73 @@
                 <?php endforeach; ?>
             </div>
         </div>
+    </div>
+</div>
+
+<!-- President Submission Verification & Forwarding to Judge -->
+<div class="ds-card p-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+            <h5 class="fw-bold mb-0"><i class="bi bi-check2-square text-primary me-2"></i>Participant Submissions: Verify &amp; Forward to Judge</h5>
+            <div class="small text-muted">Review submitted projects &amp; working website videos, verify them, and forward directly to judges.</div>
+        </div>
+        <a href="<?= base_url('teacher/submissions') ?>" class="btn btn-sm btn-outline-primary">Full Submissions Monitor</a>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-ds table-sm align-middle mb-0">
+            <thead>
+                <tr><th>Project &amp; Participant</th><th>Event &amp; Round</th><th>Verification</th><th class="text-end">Verify / Forward to Judge</th></tr>
+            </thead>
+            <tbody>
+                <?php if (empty($submissionQueue)): ?>
+                    <tr><td colspan="4" class="text-center text-muted py-3">No participant submissions received for your college yet.</td></tr>
+                <?php else: ?>
+                    <?php foreach ($submissionQueue as $sq): ?>
+                        <?php
+                        $sqFiles  = $filesMap[(int) $sq['id']] ?? [];
+                        $sqVideos = array_values(array_filter($sqFiles, static fn ($f) => ($f['file_type'] ?? '') === 'demo_video'));
+                        $pv       = $sq['president_verification_status'] ?? 'pending';
+                        ?>
+                        <tr>
+                            <td class="small">
+                                <div class="fw-bold"><?= esc($sq['project_title']) ?> <span class="badge bg-dark font-monospace ms-1"><?= esc($sq['anonymous_eval_code']) ?></span></div>
+                                <div class="text-muted"><?= esc($sq['team_name'] ?? $sq['submitter_name']) ?> &middot; <a href="<?= esc($sq['github_repo_url']) ?>" target="_blank" rel="noopener">Repo</a>
+                                    <?php if ($sqVideos !== []): ?>
+                                        &middot; <a href="<?= base_url('teacher/submissions/video/' . (int) $sqVideos[0]['id']) ?>" target="_blank" rel="noopener" class="text-danger fw-semibold"><i class="bi bi-play-circle me-1"></i>Demo Video</a>
+                                    <?php endif; ?>
+                                </div>
+                            </td>
+                            <td class="small">
+                                <div><?= esc($sq['event_title']) ?></div>
+                                <div class="text-muted"><?= esc($sq['round_name']) ?></div>
+                            </td>
+                            <td><?= status_badge($pv) ?></td>
+                            <td class="text-end">
+                                <div class="d-inline-flex flex-wrap gap-1 justify-content-end">
+                                    <?php if ($pv === 'pending' || $pv === 'rejected'): ?>
+                                        <form action="<?= base_url('teacher/submissions/verify/' . (int) $sq['id']) ?>" method="post" class="d-inline">
+                                            <?= csrf_field() ?>
+                                            <button class="btn btn-sm btn-outline-success">Verify</button>
+                                        </form>
+                                    <?php endif; ?>
+                                    <?php if (! empty($judges)): ?>
+                                        <form action="<?= base_url('teacher/submissions/forward-judge/' . (int) $sq['id']) ?>" method="post" class="d-inline-flex gap-1">
+                                            <?= csrf_field() ?>
+                                            <select name="judge_user_id" class="form-select form-select-sm" style="max-width:165px;" required>
+                                                <option value="">Select Judge...</option>
+                                                <?php foreach ($judges as $jg): ?>
+                                                    <option value="<?= (int) $jg['id'] ?>"><?= esc($jg['name']) ?></option>
+                                                <?php endforeach; ?>
+                                            </select>
+                                            <button class="btn btn-sm btn-primary text-nowrap">Forward</button>
+                                        </form>
+                                    <?php endif; ?>
+                                </div>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                <?php endif; ?>
+            </tbody>
+        </table>
     </div>
 </div>
