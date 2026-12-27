@@ -101,7 +101,7 @@ class DatabaseQueryService
         $policies = $this->permissions->getScopedTablePolicies($actor);
 
         // Enforce comma-join ban? Rewrite FROM/JOIN table references left-to-right.
-        $rewriteResult = $this->rewriteScopedTables($masked, $policies, $cteNames);
+        $rewriteResult = $this->rewriteScopedTables($masked, $policies, $cteNames, (string) ($actor['role'] ?? 'guest'));
         if (! $rewriteResult['ok']) {
             return $rewriteResult;
         }
@@ -192,17 +192,18 @@ class DatabaseQueryService
      * Validates every FROM/JOIN table against the actor's allowlist and wraps
      * it in its parameterized row-level security subquery.
      */
-    private function rewriteScopedTables(string $maskedSql, array $policies, array $cteNames): array
+    private function rewriteScopedTables(string $maskedSql, array $policies, array $cteNames, string $actorRole = 'guest'): array
     {
-        $bindings = [];
-        $error    = null;
+        $bindings            = [];
+        $error               = null;
+        $missingIsSchemaMiss = false;
 
         // Detect comma-separated tables in FROM clause (e.g. FROM users, roles) which could bypass JOIN scanning
         $keywordsStop = 'WHERE|GROUP|ORDER|HAVING|LIMIT|UNION|EXCEPT|INTERSECT|ON|USING|INNER|LEFT|RIGHT|CROSS|FULL|OUTER|NATURAL|JOIN|SET|VALUES';
 
         $pattern = '/\b(FROM|JOIN)\s+(?!\()(`?[a-zA-Z_][a-zA-Z0-9_]*`?)(?:\s+(?:AS\s+)?(?!(?:' . $keywordsStop . ')\b)([a-zA-Z_][a-zA-Z0-9_]*))?/i';
 
-        $rewritten = preg_replace_callback($pattern, function ($m) use ($policies, $cteNames, &$bindings, &$error) {
+        $rewritten = preg_replace_callback($pattern, function ($m) use ($policies, $cteNames, $actorRole, &$bindings, &$error, &$missingIsSchemaMiss) {
             if ($error !== null) {
                 return $m[0];
             }
@@ -217,7 +218,12 @@ class DatabaseQueryService
             }
 
             if (! isset($policies[$tableName])) {
-                $error = "Table '{$tableRaw}' is not accessible for your role.";
+                if ($actorRole === 'super_admin') {
+                    $missingIsSchemaMiss = true;
+                    $error               = "Table '{$tableRaw}' does not exist in the schema. Valid tables include: " . implode(', ', array_keys($policies));
+                } else {
+                    $error = "Table '{$tableRaw}' is not accessible for your role.";
+                }
                 return $m[0];
             }
 
@@ -233,12 +239,20 @@ class DatabaseQueryService
         }, $maskedSql);
 
         if ($error !== null) {
-            return ['ok' => false, 'unauthorized' => true, 'error' => $error];
+            return ['ok' => false, 'unauthorized' => ! $missingIsSchemaMiss, 'error' => $error];
         }
 
-        // Also disallow comma-joins after a rewritten FROM table like `FROM (...) AS e, users u`
-        if (preg_match('/\)\s+AS\s+`?[a-zA-Z_][a-zA-Z0-9_]*`?\s*,\s*`?[a-zA-Z_]/i', (string) $rewritten)) {
-            return ['ok' => false, 'unauthorized' => true, 'error' => 'Please use explicit JOIN syntax instead of comma-separated tables.'];
+        // Also disallow comma-joins after a rewritten FROM/JOIN derived table like `FROM (...) AS `e`, users u`
+        // without falsely flagging `SELECT COALESCE(...) AS col_alias, next_col`!
+        $fromPos = stripos((string) $rewritten, 'FROM');
+        if ($fromPos !== false) {
+            $fromTail = substr((string) $rewritten, $fromPos);
+            $clauseEnd = preg_match('/\b(WHERE|GROUP\s+BY|HAVING|ORDER\s+BY|LIMIT|UNION)\b/i', $fromTail, $cm, PREG_OFFSET_CAPTURE)
+                ? substr($fromTail, 0, $cm[0][1])
+                : $fromTail;
+            if (preg_match('/\)\s+AS\s+`?[a-zA-Z_][a-zA-Z0-9_]*`?\s*,\s*`?[a-zA-Z_]/i', $clauseEnd)) {
+                return ['ok' => false, 'unauthorized' => true, 'error' => 'Please use explicit JOIN syntax instead of comma-separated tables.'];
+            }
         }
 
         return [

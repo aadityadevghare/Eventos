@@ -12,7 +12,7 @@ class CustomRules
      */
     public function real_email(string $value, ?string &$error = null): bool
     {
-        $checkDns = ENVIRONMENT !== 'testing';
+        $checkDns = ENVIRONMENT === 'production';
         $result   = (new EmailValidationService())->validate($value, $checkDns);
 
         if (! $result['ok']) {

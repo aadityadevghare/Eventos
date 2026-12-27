@@ -425,27 +425,101 @@ class ChatbotController extends BaseController
      */
     private function buildMultilingualPlatformReply(string $msg, string $lower, string $lang, array $actor): array
     {
-        if (preg_match('/\b(hi|hello|hey|namaste|namaskar|hola|bonjour)\b|नमस्ते|नमस्कार/u', $lower)) {
+        $role   = (string) ($actor['role'] ?? 'guest');
+        $userId = (int) ($actor['user_id'] ?? 0);
+
+        if (preg_match('/\b(hi+|hii+|hey+|hello+|helo+|good\s+(morning|afternoon|evening|night)|gm|gn|namaste|namaskar|hola|bonjour|how\s+are\s+(you|u)|kaise\s+ho|kya\s+haal\s+hai|thanks?|thank\s+you)\b|नमस्ते|नमस्कार|कैसे\s*हो/u', $lower)) {
+            $first = trim((string) ($actor['name'] ?? ''));
+            $first = $first !== '' ? explode(' ', $first)[0] : '';
             return [
                 match ($lang) {
-                    'mr'    => 'नमस्कार! मला तुमची मदत करायला नक्की आवडेल. आज मी कशी मदत करू शकते?',
-                    'hi'    => 'नमस्ते! आपकी मदद करके मुझे खुशी होगी। बताइए, आज मैं क्या सहायता कर सकती हूँ?',
-                    default => "Hello! I'm happy to help. What can I assist you with today?",
+                    'mr'    => 'नमस्कार' . ($first ? " {$first}" : '') . '! मला तुमची मदत करायला नक्की आवडेल. आज मी कशी मदत करू शकते?',
+                    'hi'    => 'नमस्ते' . ($first ? " {$first}" : '') . '! आपकी मदद करके मुझे खुशी होगी। बताइए, आज मैं क्या सहायता कर सकती हूँ?',
+                    default => "Hello" . ($first ? " {$first}" : '') . "! I'm happy to help. Ask me anything about OUTPLAY or general topics!",
                 },
                 false,
             ];
         }
 
+        // Strict confidential guard for student / guest in offline fallback too
+        if (in_array($role, ['student', 'guest'], true) && preg_match('/(participant\s+list|all\s+participants|all\s+students|student\s+list|expense|audit\s+log|all\s+users)/u', $lower)) {
+            return [
+                match ($lang) {
+                    'mr'    => 'माफ करा, सहभागी यादी, खर्च किंवा प्रशासकीय माहिती गोपनीय आहे आणि फक्त आयोजकांसाठी आहे.',
+                    'hi'    => 'क्षमा करें, प्रतिभागी सूची, खर्च (Expense) या एडमिन डेटा गोपनीय है। आप अपने रजिस्टर्ड इवेंट्स, लैब सीट और डेडलाइन के बारे में पूछ सकते हैं।',
+                    default => 'Sorry, confidential administrative records (such as participant lists, expenses, and audit logs) are restricted to organizers and Super Admin. You can ask about approved events, your own lab allocation, and deadlines.',
+                },
+                false,
+            ];
+        }
+
+        // Student allocated lab & seat check
+        if (preg_match('/\b(lab|labs|laboratory|seat|allocate|allocated|room)\b|लैब|सीट/u', $lower)) {
+            if ($role === 'guest' || $userId <= 0) {
+                return ['Please sign in first to view your allocated laboratory and workstation seat.', false];
+            }
+            $rows = [];
+            try {
+                $rows = $this->db->table('laboratory_allocations la')
+                    ->select('e.title AS event_title, l.name AS lab_name, l.room_code, l.building, l.floor, ls.seat_label, ls.system_code')
+                    ->join('laboratories l', 'l.id = la.laboratory_id')
+                    ->join('laboratory_seats ls', 'ls.id = la.seat_id', 'left')
+                    ->join('events e', 'e.id = la.event_id', 'left')
+                    ->groupStart()
+                        ->where('la.user_id', $userId)
+                        ->orWhere("la.team_id IN (SELECT team_id FROM team_members WHERE user_id = {$userId})", null, false)
+                        ->orWhere("la.team_id IN (SELECT id FROM teams WHERE leader_user_id = {$userId})", null, false)
+                    ->groupEnd()
+                    ->orderBy('la.allocated_at', 'DESC')
+                    ->limit(5)
+                    ->get()
+                    ->getResultArray();
+            } catch (\Throwable $e) {
+            }
+            if ($rows === []) {
+                return [
+                    match ($lang) {
+                        'hi'    => 'अभी आपको कोई लैब सीट आवंटित नहीं हुई है। इवेंट रजिस्ट्रेशन स्वीकृत होने के बाद `/laboratories/viewer` देखें।',
+                        default => 'No laboratory seat is allocated to you yet. Once assigned after registration approval, check `/laboratories/viewer`.',
+                    },
+                    true,
+                ];
+            }
+            $lines = array_map(static fn ($r) => '- **' . ($r['event_title'] ?? 'Event') . '**: Lab **' . $r['lab_name'] . '** (' . $r['room_code'] . ', Floor ' . ($r['floor'] ?: '-') . ') · Seat `' . ($r['seat_label'] ?? '-') . '` (`' . ($r['system_code'] ?? '-') . '`)', $rows);
+            return [implode("\n", $lines), true];
+        }
+
+        // Event & round deadlines
+        if (preg_match('/\b(deadline|deadlines|dedline|last\s+date|due\s+date|kab\s+tak)\b|अंतिम\s*तिथि|डेडलाइन/u', $lower)) {
+            $rows = [];
+            try {
+                $b = $this->db->table('events e')
+                    ->select('e.title, e.registration_deadline, er.round_name, er.submission_deadline')
+                    ->join('event_rounds er', 'er.event_id = e.id', 'left')
+                    ->where('e.deleted_at IS NULL', null, false);
+                if (in_array($role, ['student', 'guest'], true)) {
+                    $b->where('e.approval_status', 'approved')->where("e.status != 'draft'", null, false);
+                }
+                $rows = $b->orderBy('e.start_date', 'ASC')->orderBy('er.round_number', 'ASC')->limit(10)->get()->getResultArray();
+            } catch (\Throwable $e) {
+            }
+            if ($rows === []) {
+                return ['No active event or round deadlines are listed right now.', true];
+            }
+            $lines = array_map(static fn ($r) => '- **' . $r['title'] . '**' . ($r['round_name'] ? ' (' . $r['round_name'] . ')' : '') . ': Reg till ' . date('d M Y, h:i A', strtotime((string) $r['registration_deadline'])) . ($r['submission_deadline'] ? ' · Submission till ' . date('d M Y, h:i A', strtotime((string) $r['submission_deadline'])) : ''), $rows);
+            return [implode("\n", $lines), true];
+        }
+
         if (preg_match('/(event|events|competition|hackathon|schedule|open|upcoming|स्पर्धा|कार्यक्रम|इव्हेंट|वेळापत्रक)/u', $lower)) {
             $events = [];
             try {
-                $events = $this->db->table('events e')
+                $b = $this->db->table('events e')
                     ->select('e.title, e.status, e.venue, e.start_date')
-                    ->where('e.deleted_at IS NULL', null, false)
-                    ->orderBy('e.start_date', 'ASC')
-                    ->limit(6)
-                    ->get()
-                    ->getResultArray();
+                    ->where('e.deleted_at IS NULL', null, false);
+                if (in_array($role, ['student', 'guest'], true)) {
+                    $b->where('e.approval_status', 'approved')->where("e.status != 'draft'", null, false);
+                }
+                $events = $b->orderBy('e.start_date', 'ASC')->limit(6)->get()->getResultArray();
             } catch (\Throwable $e) {
             }
 
@@ -488,9 +562,9 @@ class ChatbotController extends BaseController
 
         return [
             match ($lang) {
-                'mr'    => 'कृपया इव्हेंट्स, नोंदणी, प्रमाणपत्र, PDF अहवाल किंवा इमेज बद्दल विचारा.',
-                'hi'    => 'कृपया इवेंट्स, रजिस्ट्रेशन, सर्टिफिकेट, PDF रिपोर्ट या इमेज के बारे में पूछें।',
-                default => 'Ask me about events, registration, certificates, PDF reports, or generating an image.',
+                'mr'    => 'मी तुमच्या मदतीसाठी येथे आहे! कृपया इव्हेंट्स, नोंदणी, तुमची लॅब सीट, डेडलाइन किंवा कोणत्याही प्रश्नाबद्दल विचारा.',
+                'hi'    => 'मैं आपकी मदद के लिए तैयार हूँ! आप इवेंट्स, रजिस्ट्रेशन, अपनी लैब सीट, डेडलाइन या किसी भी जानकारी के बारे में पूछ सकते हैं।',
+                default => "I'm here to help! Ask me about events, your lab allocation, deadlines, certificates, or connect Ollama/Gemini for full ChatGPT-style Q&A.",
             },
             false,
         ];

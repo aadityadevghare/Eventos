@@ -292,4 +292,20 @@ class EvaluationController extends BaseController
         $anonName = 'ANON_PROJECT_' . $assign['submission_id'] . '_v' . $file['version_number'] . ($ext ? '.' . $ext : '');
         return $this->response->download($fullPath, null)->setFileName($anonName);
     }
+
+    public function streamAnonymousVideo(int $assignmentId, int $fileId)
+    {
+        $assign = $this->judgeAssignmentModel->findForJudge($assignmentId, $this->currentUserId());
+        if (! $assign) {
+            return $this->response->setStatusCode(403)->setBody('Unauthorized.');
+        }
+
+        $file = $this->submissionModel->findSubmissionFile($fileId, (int) $assign['submission_id']);
+        if (! $file || ($file['file_type'] ?? '') !== 'demo_video') {
+            return $this->response->setStatusCode(404)->setBody('Video not found.');
+        }
+
+        $ext = pathinfo($file['original_filename'], PATHINFO_EXTENSION) ?: 'webm';
+        return $this->streamPrivateMedia($file, 'ANON_DEMO_' . $assign['submission_id'] . '_v' . $file['version_number'] . '.' . $ext);
+    }
 }

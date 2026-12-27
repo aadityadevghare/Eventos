@@ -39,14 +39,15 @@ class EventController extends BaseController
 
     public function index(): string
     {
-        $status   = (string) $this->request->getGet('status');
-        $category = (string) $this->request->getGet('category');
-        $q        = trim((string) $this->request->getGet('q'));
+        $status         = (string) $this->request->getGet('status');
+        $approvalStatus = (string) $this->request->getGet('approval_status');
+        $category       = (string) $this->request->getGet('category');
+        $q              = trim((string) $this->request->getGet('q'));
 
         $events = $this->eventModel->getFilteredEvents(
             $this->currentCollegeId(),
             has_role('super_admin'),
-            ['status' => $status, 'category' => $category, 'q' => $q]
+            ['status' => $status, 'approval_status' => $approvalStatus, 'category' => $category, 'q' => $q]
         );
         $categories = $this->eventModel->getActiveCategories();
 
@@ -55,7 +56,7 @@ class EventController extends BaseController
             'pageSubtitle' => 'Create, configure, filter, and monitor events and hackathons',
             'events'       => $events,
             'categories'   => $categories,
-            'filters'      => ['status' => $status, 'category' => $category, 'q' => $q],
+            'filters'      => ['status' => $status, 'approval_status' => $approvalStatus, 'category' => $category, 'q' => $q],
         ]);
     }
 
@@ -104,12 +105,18 @@ class EventController extends BaseController
             $bannerPath = $up['relative_path'];
         }
 
-        $now        = date('Y-m-d H:i:s');
-        $title      = trim((string) $this->request->getPost('title'));
-        $slug       = url_title($title, '-', true) . '-' . random_int(100, 999);
-        $roundCount = (int) $this->request->getPost('total_rounds');
-        $startDate  = date('Y-m-d H:i:s', strtotime((string) $this->request->getPost('start_date')));
-        $endDate    = date('Y-m-d H:i:s', strtotime((string) $this->request->getPost('end_date')));
+        $now             = date('Y-m-d H:i:s');
+        $title           = trim((string) $this->request->getPost('title'));
+        $slug            = url_title($title, '-', true) . '-' . random_int(100, 999);
+        $roundCount      = (int) $this->request->getPost('total_rounds');
+        $startDate       = date('Y-m-d H:i:s', strtotime((string) $this->request->getPost('start_date')));
+        $endDate         = date('Y-m-d H:i:s', strtotime((string) $this->request->getPost('end_date')));
+        $isSuperAdmin    = has_role('super_admin');
+        $requestedStatus = (string) ($this->request->getPost('status') ?: 'registration_open');
+        $allowedStatuses = ['draft', 'upcoming', 'registration_open', 'registration_closed', 'ongoing', 'evaluation', 'results_published', 'completed', 'cancelled'];
+        if (! in_array($requestedStatus, $allowedStatuses, true)) {
+            $requestedStatus = 'registration_open';
+        }
 
         $eventData = [
             'college_id'            => (int) $this->request->getPost('college_id'),
@@ -132,7 +139,11 @@ class EventController extends BaseController
             'max_team_size'         => (int) $this->request->getPost('max_team_size'),
             'registration_fee'      => (float) ($this->request->getPost('registration_fee') ?: 0),
             'total_rounds'          => $roundCount,
-            'status'                => (string) ($this->request->getPost('status') ?: 'draft'),
+            'status'                => $isSuperAdmin ? $requestedStatus : 'draft',
+            'approval_status'       => $isSuperAdmin ? 'approved' : 'pending_approval',
+            'requested_status'      => $requestedStatus,
+            'approved_by'           => $isSuperAdmin ? $this->currentUserId() : null,
+            'approved_at'           => $isSuperAdmin ? $now : null,
             'is_active'             => 1,
             'created_at'            => $now,
             'updated_at'            => $now,
@@ -160,7 +171,31 @@ class EventController extends BaseController
             $now
         );
 
-        $this->audit->log('event.create', 'events', 'Created event: ' . $title, 'events', $eventId);
+        $this->audit->log('event.create', 'events', 'Created event: ' . $title . ($isSuperAdmin ? ' (Auto-approved)' : ' (Pending Super Admin approval)'), 'events', $eventId);
+
+        if (! $isSuperAdmin) {
+            $superAdmins = $this->db->table('users u')
+                ->select('u.id')
+                ->join('roles r', 'r.id = u.role_id')
+                ->where('r.name', 'super_admin')
+                ->where('u.is_active', 1)
+                ->get()
+                ->getResultArray();
+            $creatorName = current_user()['name'] ?? 'College Organizer';
+            foreach ($superAdmins as $sa) {
+                $this->notifier->send(
+                    (int) $sa['id'],
+                    'Event Awaiting Super Admin Approval',
+                    "{$creatorName} created \"{$title}\". Approve or reject it before it goes live on OUTPLAY.",
+                    'warning',
+                    $eventId,
+                    '/admin/dashboard'
+                );
+            }
+
+            return redirect()->to(base_url('teacher/events/manage/' . $eventId))
+                ->with('success', "Event created with {$roundCount} rounds and sent to Super Admin for approval. It will not be posted publicly until Super Admin approves it.");
+        }
 
         return redirect()->to(base_url('teacher/events/manage/' . $eventId))->with('success', 'Event created with ' . $roundCount . ' configurable rounds.');
     }
@@ -198,8 +233,12 @@ class EventController extends BaseController
             }
         }
 
-        $now = date('Y-m-d H:i:s');
-        $this->eventModel->update($id, [
+        $now             = date('Y-m-d H:i:s');
+        $isSuperAdmin    = has_role('super_admin');
+        $postedStatus    = (string) ($this->request->getPost('status') ?: ($event['status'] ?? 'draft'));
+        $currentApproval = (string) ($event['approval_status'] ?? 'approved');
+
+        $updatePayload = [
             'college_id'            => (int) $this->request->getPost('college_id'),
             'category_id'           => $this->request->getPost('category_id') ? (int) $this->request->getPost('category_id') : null,
             'title'                 => trim((string) $this->request->getPost('title')),
@@ -217,9 +256,19 @@ class EventController extends BaseController
             'min_team_size'         => max(1, (int) ($this->request->getPost('min_team_size') ?: 1)),
             'max_team_size'         => (int) $this->request->getPost('max_team_size'),
             'registration_fee'      => (float) ($this->request->getPost('registration_fee') ?: 0),
-            'status'                => (string) $this->request->getPost('status'),
+            'requested_status'      => $postedStatus,
             'updated_at'            => $now,
-        ]);
+        ];
+
+        if ($isSuperAdmin || $currentApproval === 'approved') {
+            $updatePayload['status'] = $postedStatus;
+        } else {
+            // Keep unapproved or previously rejected events hidden until Super Admin approves
+            $updatePayload['status']          = 'draft';
+            $updatePayload['approval_status'] = 'pending_approval';
+        }
+
+        $this->eventModel->update($id, $updatePayload);
 
         $this->eventSettingModel->updateByEvent($id, [
             'auto_approve_registration'  => $this->request->getPost('auto_approve_registration') ? 1 : 0,
@@ -262,11 +311,29 @@ class EventController extends BaseController
 
     public function updateStatus(int $id)
     {
+        $event = $this->eventModel->findActive($id);
+        if (! $event) {
+            return redirect()->to(base_url('teacher/events'))->with('error', 'Event not found.');
+        }
+
         $status  = (string) $this->request->getPost('status');
         $allowed = ['draft', 'upcoming', 'registration_open', 'registration_closed', 'ongoing', 'evaluation', 'results_published', 'completed', 'cancelled'];
         if (! in_array($status, $allowed, true)) {
             return redirect()->back()->with('error', 'Invalid status.');
         }
+
+        if (! has_role('super_admin') && ($event['approval_status'] ?? 'approved') !== 'approved' && $status !== 'draft') {
+            $this->eventModel->update($id, [
+                'requested_status' => $status,
+                'status'           => 'draft',
+                'approval_status'  => 'pending_approval',
+                'updated_at'       => date('Y-m-d H:i:s'),
+            ]);
+
+            return redirect()->to(base_url('teacher/events/manage/' . $id))
+                ->with('warning', 'This event cannot be posted publicly until Super Admin approves it. Desired status "' . ucwords(str_replace('_', ' ', $status)) . '" was saved for after approval.');
+        }
+
         $this->eventModel->update($id, ['status' => $status, 'updated_at' => date('Y-m-d H:i:s')]);
         $this->audit->log('event.status', 'events', "Changed event {$id} status to {$status}", 'events', $id);
         return redirect()->to(base_url('teacher/events/manage/' . $id))->with('success', 'Event status updated to ' . ucwords(str_replace('_', ' ', $status)) . '.');

@@ -41,10 +41,10 @@ class RubricController extends BaseController
             $criteriaMap[(int) $rb['id']] = $this->rubricModel->getCriteria((int) $rb['id']);
         }
 
-        $events          = $this->eventModel->getAllActiveEvents();
+        $events          = $this->eventModel->getFilteredEvents($this->currentCollegeId(), has_role('super_admin'));
         $judges          = $this->userModel->getJudgesWithWorkload();
         $rounds          = $this->roundModel->getAllWithEventTitle();
-        $submissions     = $this->submissionModel->getAllWithEventAndRound();
+        $submissions     = $this->submissionModel->getAllWithEventAndRound($this->currentCollegeId(), has_role('super_admin'), true);
         $assignments     = $this->judgeAssignmentModel->getAllWithDetails(80);
         $calibrationRows = $this->judgeAssignmentModel->getCalibrationMonitor(0);
 

@@ -87,6 +87,10 @@ class JudgeController extends BaseController
             return redirect()->back()->with('error', 'Select a valid judge and submission.');
         }
 
+        if (! in_array($sub['president_verification_status'] ?? 'pending', ['verified', 'forwarded_to_judge'], true)) {
+            return redirect()->back()->with('error', "Submission {$sub['anonymous_eval_code']} must be verified and forwarded by the College President before it can be assigned to a judge.");
+        }
+
         if ($this->judgeAssignmentModel->assignmentExists((int) $sub['round_id'], $judgeId, $subId)) {
             return redirect()->back()->with('warning', 'Judge is already assigned to this project in this round.');
         }
@@ -100,6 +104,7 @@ class JudgeController extends BaseController
             );
         }
 
+        $now = date('Y-m-d H:i:s');
         $this->judgeAssignmentModel->insert([
             'event_id'          => $sub['event_id'],
             'round_id'          => $sub['round_id'],
@@ -107,8 +112,17 @@ class JudgeController extends BaseController
             'submission_id'     => $subId,
             'assigned_by'       => $this->currentUserId(),
             'assignment_status' => 'assigned',
-            'assigned_at'       => date('Y-m-d H:i:s'),
+            'assigned_at'       => $now,
         ]);
+
+        if (($sub['president_verification_status'] ?? 'pending') === 'verified') {
+            $this->submissionModel->update($subId, [
+                'president_verification_status' => 'forwarded_to_judge',
+                'forwarded_to_judge_by'         => $this->currentUserId(),
+                'forwarded_to_judge_at'         => $now,
+                'updated_at'                    => $now,
+            ]);
+        }
 
         $this->notifier->send($judgeId, 'New Anonymous Project Assigned', 'Project ' . $sub['anonymous_eval_code'] . ' has been assigned to you for evaluation.', 'evaluation', (int) $sub['event_id'], '/judge/evaluations');
         $this->audit->log(
@@ -130,9 +144,9 @@ class JudgeController extends BaseController
         }
 
         $judges = $this->userModel->getActiveJudgesIds();
-        $subs   = $this->submissionModel->getByRound($roundId);
+        $subs   = $this->submissionModel->getByRound($roundId, true);
         if ($judges === [] || $subs === []) {
-            return redirect()->back()->with('error', 'Need at least one active judge and one submission in this round.');
+            return redirect()->back()->with('error', 'Need at least one active judge and one College President-verified submission in this round.');
         }
 
         $reqJudges       = min(count($judges), max(1, (int) $round['judges_required']));
@@ -170,6 +184,14 @@ class JudgeController extends BaseController
                     ]);
                     $added++;
                 }
+            }
+            if (($sub['president_verification_status'] ?? 'pending') === 'verified') {
+                $this->submissionModel->update((int) $sub['id'], [
+                    'president_verification_status' => 'forwarded_to_judge',
+                    'forwarded_to_judge_by'         => $this->currentUserId(),
+                    'forwarded_to_judge_at'         => $now,
+                    'updated_at'                    => $now,
+                ]);
             }
             $jIdx++;
         }

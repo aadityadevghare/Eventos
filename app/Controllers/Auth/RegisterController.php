@@ -126,10 +126,11 @@ class RegisterController extends BaseController
             return redirect()->back()->withInput()->with('error', 'Please select your college or enter a new college name.');
         }
 
+        $isDevMode = defined('ENVIRONMENT') && ENVIRONMENT === 'development';
         $otpSvc    = new GmailOtpService();
         $otp       = $otpSvc->generateOtp();
-        $otpHash   = $otpSvc->hashOtp($otp, $email);
-        $otpExpiry = date('Y-m-d H:i:s', strtotime('+10 minutes'));
+        $otpHash   = $isDevMode ? null : $otpSvc->hashOtp($otp, $email);
+        $otpExpiry = $isDevMode ? null : date('Y-m-d H:i:s', strtotime('+10 minutes'));
 
         $this->db->transStart();
 
@@ -165,8 +166,8 @@ class RegisterController extends BaseController
             'password_hash'        => password_hash($cleanInput['password'], PASSWORD_BCRYPT),
             'department'           => $cleanInput['department'],
             'academic_year'        => $cleanInput['academic_year'],
-            'is_active'            => 0,
-            'email_verified_at'    => null,
+            'is_active'            => $isDevMode ? 1 : 0,
+            'email_verified_at'    => $isDevMode ? $now : null,
             'email_otp_hash'       => $otpHash,
             'email_otp_expires_at' => $otpExpiry,
             'email_otp_attempts'   => 0,
@@ -217,6 +218,25 @@ class RegisterController extends BaseController
 
         if (! $this->db->transStatus()) {
             return redirect()->back()->withInput()->with('error', 'Registration could not be saved.');
+        }
+
+        if ($isDevMode) {
+            $user = $this->db->table('users u')
+                ->select('u.*, r.name AS role_name, r.display_name AS role_display_name, c.name AS college_name')
+                ->join('roles r', 'r.id = u.role_id')
+                ->join('colleges c', 'c.id = u.college_id', 'left')
+                ->where('u.id', $userId)
+                ->get()
+                ->getRowArray();
+
+            $auth = new AuthService($this->db);
+            if ($user) {
+                $auth->establishSession($user);
+            }
+            $this->audit->log('participant.register_dev', 'auth', 'Participant registered & auto-activated in development mode: ' . $email, 'users', $userId, null, null, $userId, 'student');
+
+            return redirect()->to(base_url('student/dashboard'))
+                ->with('success', "Developer Mode active: Account created, activated, and signed in without Gmail OTP! (Username: {$username})");
         }
 
         $mailRes = $otpSvc->sendOtp($email, $cleanInput['name'], $otp, 'Participant Gmail Verification');

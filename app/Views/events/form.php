@@ -4,6 +4,12 @@ $action = $isEdit ? base_url('teacher/events/update/' . $event['id']) : base_url
 $dtVal  = static fn (?string $d): string => $d ? date('Y-m-d\TH:i', strtotime($d)) : date('Y-m-d\TH:i');
 ?>
 <div class="ds-card p-4">
+    <?php if (! has_role('super_admin')): ?>
+        <div class="alert alert-info small py-2 mb-3">
+            <i class="bi bi-shield-lock me-1"></i>
+            <strong>Super Admin Approval Required:</strong> Events created by College Presidents or coordinators remain hidden from participants and the public homepage until Super Admin approves them.
+        </div>
+    <?php endif; ?>
     <form action="<?= $action ?>" method="post" enctype="multipart/form-data">
         <?= csrf_field() ?>
         <div class="row g-3">

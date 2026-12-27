@@ -3,8 +3,9 @@
         <div class="ds-card p-4 h-100">
             <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
                 <div>
-                    <div class="d-flex align-items-center gap-2 mb-1">
+                    <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
                         <?= status_badge($event['status']) ?>
+                        <?= status_badge($event['approval_status'] ?? 'approved') ?>
                         <span class="badge bg-light text-dark border"><?= esc($event['category_name'] ?? ucfirst($event['event_type'])) ?></span>
                     </div>
                     <h4 class="fw-bold mb-1"><?= esc($event['title']) ?></h4>
@@ -14,6 +15,42 @@
                     <a href="<?= base_url('teacher/events/edit/' . $event['id']) ?>" class="btn btn-sm btn-outline-primary"><i class="bi bi-pencil me-1"></i>Edit Event</a>
                 <?php endif; ?>
             </div>
+            <?php $evApproval = $event['approval_status'] ?? 'approved'; ?>
+            <?php if ($evApproval === 'pending_approval'): ?>
+                <div class="alert alert-warning py-2 px-3 small mb-2">
+                    <strong><i class="bi bi-hourglass-split me-1"></i>Pending Super Admin Approval:</strong>
+                    This event is not posted publicly yet. Desired live status: <code><?= esc($event['requested_status'] ?: 'registration_open') ?></code>.
+                </div>
+            <?php elseif ($evApproval === 'rejected'): ?>
+                <div class="alert alert-danger py-2 px-3 small mb-2">
+                    <strong><i class="bi bi-x-octagon me-1"></i>Rejected by Super Admin:</strong>
+                    <?= esc($event['approval_remarks'] ?: 'Please review details and save edits to resubmit.') ?>
+                </div>
+            <?php endif; ?>
+
+            <?php if (has_role('super_admin') && $evApproval !== 'approved'): ?>
+                <div class="p-3 rounded-3 border bg-light mb-3">
+                    <div class="fw-bold small mb-2"><i class="bi bi-shield-check text-success me-1"></i>Super Admin Approval Gate</div>
+                    <div class="d-flex flex-wrap gap-2 align-items-center">
+                        <form action="<?= base_url('admin/events/approve/' . $event['id']) ?>" method="post" class="d-inline-flex flex-wrap gap-2 align-items-center">
+                            <?= csrf_field() ?>
+                            <select name="target_status" class="form-select form-select-sm w-auto">
+                                <?php $reqStatus = $event['requested_status'] ?: 'registration_open'; ?>
+                                <?php foreach (['registration_open', 'upcoming', 'ongoing'] as $stOpt): ?>
+                                    <option value="<?= $stOpt ?>" <?= $reqStatus === $stOpt ? 'selected' : '' ?>><?= ucwords(str_replace('_', ' ', $stOpt)) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                            <input type="text" name="approval_remarks" class="form-control form-control-sm" style="width:180px;" placeholder="Optional note">
+                            <button class="btn btn-sm btn-success"><i class="bi bi-check2-circle me-1"></i>Approve &amp; Post</button>
+                        </form>
+                        <form action="<?= base_url('admin/events/reject/' . $event['id']) ?>" method="post" class="d-inline-flex gap-2 align-items-center">
+                            <?= csrf_field() ?>
+                            <input type="text" name="approval_remarks" class="form-control form-control-sm" style="width:180px;" placeholder="Rejection reason..." required>
+                            <button class="btn btn-sm btn-outline-danger"><i class="bi bi-x-circle me-1"></i>Reject</button>
+                        </form>
+                    </div>
+                </div>
+            <?php endif; ?>
             <p class="small text-secondary mt-2 mb-3"><?= esc($event['description']) ?></p>
             <?php if (has_permission('events.status')): ?>
                 <form action="<?= base_url('teacher/events/status/' . $event['id']) ?>" method="post" class="d-flex flex-wrap gap-2 align-items-center">
