@@ -162,4 +162,76 @@ class FileUploadService
             'sha256_hash'   => $hash,
         ];
     }
+
+    /**
+     * Delete a stored public upload from all mirrors (FCPATH, ROOTPATH/uploads, ROOTPATH/public/uploads)
+     * and purge its tracking row from `file_upload_records`.
+     */
+    public function deletePublic(?string $relPath): void
+    {
+        $clean = ltrim(str_replace('\\', '/', trim((string) $relPath)), '/');
+        if ($clean === '' || str_contains($clean, '..')) {
+            return;
+        }
+        if (! str_starts_with($clean, 'uploads/')) {
+            return;
+        }
+
+        $candidates = [];
+        if (defined('FCPATH')) {
+            $candidates[] = rtrim(FCPATH, '/\\') . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $clean);
+        }
+        if (defined('ROOTPATH')) {
+            $root = rtrim(ROOTPATH, '/\\');
+            $candidates[] = $root . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $clean);
+            $candidates[] = $root . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $clean);
+        }
+
+        foreach (array_unique($candidates) as $path) {
+            if (is_file($path)) {
+                @unlink($path);
+            }
+        }
+
+        try {
+            $this->db->table('file_upload_records')->where('disk_path', $clean)->delete();
+        } catch (\Throwable $e) {
+            // Keep file cleanup non-blocking if DB row was already removed
+        }
+    }
+
+    /**
+     * Delete a private file stored under WRITEPATH/uploads and purge its tracking row.
+     */
+    public function deletePrivate(?string $relPath): void
+    {
+        $clean = ltrim(str_replace('\\', '/', trim((string) $relPath)), '/');
+        if ($clean === '' || str_contains($clean, '..')) {
+            return;
+        }
+
+        $subRel     = str_starts_with($clean, 'uploads/') ? substr($clean, 8) : $clean;
+        $candidates = [
+            rtrim(WRITEPATH, '/\\') . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $subRel),
+            rtrim(WRITEPATH, '/\\') . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $clean),
+        ];
+
+        foreach (array_unique($candidates) as $path) {
+            if (is_file($path)) {
+                @unlink($path);
+            }
+        }
+
+        try {
+            $this->db->table('file_upload_records')
+                ->groupStart()
+                    ->where('disk_path', $subRel)
+                    ->orWhere('disk_path', 'uploads/' . $subRel)
+                    ->orWhere('disk_path', $clean)
+                ->groupEnd()
+                ->delete();
+        } catch (\Throwable $e) {
+            // Keep cleanup non-blocking
+        }
+    }
 }

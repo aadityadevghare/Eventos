@@ -200,6 +200,9 @@ class CertificateController extends BaseController
             return redirect()->to($eventId > 0 ? $this->studioUrl($eventId, 'design') : base_url('certificates?tab=design'))
                 ->with('error', $uploadError);
         }
+        if ($hadBg && $bgPath !== $existing['background_path']) {
+            $uploadSvc->deletePublic((string) $existing['background_path']);
+        }
         $hasBgNow = ! empty($bgPath);
 
         $headerText = trim((string) $this->request->getPost('header_text'));
@@ -994,7 +997,8 @@ class CertificateController extends BaseController
         $certEmail = strtolower(trim((string) ($cert['recipient_email'] ?? '')));
         $isStaff   = has_any_permission(['certificates.download', 'certificates.view', 'certificates.issue', 'certificates.revoke']);
         $isOwner   = ((int) ($cert['user_id'] ?? 0) === $uid || ($sessEmail !== '' && $sessEmail === $certEmail))
-            && (($cert['approval_status'] ?? 'approved') === 'approved');
+            && (($cert['approval_status'] ?? 'approved') === 'approved')
+            && (($cert['status'] ?? 'valid') === 'valid');
 
         if (! $isOwner && ! $isStaff) {
             return $this->response->setStatusCode(403)->setBody('Forbidden');

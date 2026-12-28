@@ -130,12 +130,12 @@ class ResultCalculationService
         $overallRows = [];
         $totalWeight = array_sum(array_map(static fn ($r) => (float) $r['weightage'], $rounds));
         $totalMax    = array_sum(array_map(static fn ($r) => (float) $r['max_marks'], $rounds));
+        $totalRounds = count($rounds);
 
         foreach ($entities as $key => $ent) {
             $rawSum       = 0.0;
             $weightedSum  = 0.0;
             $pctSum       = 0.0;
-            $roundsScored = count($ent['round_scores']);
 
             foreach ($ent['round_scores'] as $rs) {
                 $rawSum      += $rs['avg_score'];
@@ -148,8 +148,10 @@ class ResultCalculationService
                 $finalPct   = $totalMax > 0 ? ($rawSum / $totalMax) * 100.0 : 0.0;
                 $maxPos     = $totalMax;
             } elseif ($method === 'average') {
-                $finalScore = $roundsScored > 0 ? ($rawSum / $roundsScored) : 0.0;
-                $finalPct   = $roundsScored > 0 ? ($pctSum / $roundsScored) : 0.0;
+                // Divide across all configured rounds so skipping rounds cannot artificially inflate averages
+                $denom      = max(1, $totalRounds);
+                $finalScore = $rawSum / $denom;
+                $finalPct   = $pctSum / $denom;
                 $maxPos     = 100.0;
             } else { // weighted_average
                 $normFactor = $totalWeight > 0 ? (100.0 / $totalWeight) : 1.0;
@@ -187,17 +189,27 @@ class ResultCalculationService
         });
 
         $rank     = 0;
-        $prevVal  = null;
+        $prevRow  = null;
         $tieGroup = 0;
 
         foreach ($overallRows as $idx => $row) {
-            $isTie = ($prevVal !== null && abs($row['weighted_score'] - $prevVal) <= 0.001 && $tieRule === 'manual');
+            $isTie = false;
+            if ($prevRow !== null && abs($row['weighted_score'] - $prevRow['weighted_score']) <= 0.001) {
+                if ($tieRule === 'manual') {
+                    $isTie = true;
+                } elseif ($tieRule === 'final_round_score') {
+                    $isTie = abs($row['final_round_score'] - $prevRow['final_round_score']) <= 0.001;
+                } elseif ($tieRule === 'earliest_submission') {
+                    $isTie = strcmp((string) $row['earliest_submit'], (string) $prevRow['earliest_submit']) === 0;
+                }
+            }
+
             if (! $isTie) {
                 $rank = $idx + 1;
             } else {
                 $tieGroup++;
             }
-            $prevVal = $row['weighted_score'];
+            $prevRow = $row;
 
             $award = match ($rank) {
                 1       => '1st Place',
@@ -238,9 +250,12 @@ class ResultCalculationService
             ]);
         }
 
-        $this->audit->logResultChange($eventId, null, null, null, null, 'result_recalculate', null, null, 'Automated backend result calculation executed (' . $method . ')');
+        $this->audit->logResultChange($eventId, null, null, null, null, 'result_recalculate', null, null, 'Automated backend result calculation executed (' . $method . ')', $actorUserId);
 
         $this->db->transComplete();
+        if (! $this->db->transStatus()) {
+            return ['ok' => false, 'count' => 0, 'message' => 'Failed to persist calculated rankings due to a database transaction error.'];
+        }
 
         return ['ok' => true, 'count' => count($overallRows), 'message' => 'Calculated rankings for ' . count($overallRows) . ' entries using ' . $method . '.'];
     }

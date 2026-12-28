@@ -149,12 +149,12 @@
 
         const computeDims = () => {
             const w = wheelStage.offsetWidth || 1000;
-            const h = wheelStage.offsetHeight || 520;
+            const h = wheelStage.offsetHeight || 420;
             const isMobile = w < 768;
             state.dims = {
                 rx: isMobile ? w * 0.34 : Math.min(w * 0.36, 480),
-                ry: isMobile ? h * 0.22 : Math.min(h * 0.28, 150),
-                rz: isMobile ? 130 : 250,
+                ry: isMobile ? h * 0.14 : Math.min(h * 0.22, 85),
+                rz: isMobile ? 120 : 230,
             };
         };
         computeDims();
@@ -463,33 +463,195 @@
         });
     }
 
+    const collageRoot = document.getElementById('opHeroCollage');
     const mainCard = document.querySelector('#opHeroCollage .op-collage-main');
     if (mainCard) {
         let mainTagEl = mainCard.querySelector('.op-collage-tag');
         let mainTitleEl = mainCard.querySelector('.op-collage-title');
         let mainImgEl = mainCard.querySelector('img');
-        document.querySelectorAll('.op-collage-swap').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                const bImg = btn.querySelector('img');
-                const bLbl = btn.querySelector('.op-float-label');
-                if (!mainImgEl || !bImg || !mainTitleEl || !mainTagEl || !bLbl) return;
+        const modeEl = document.getElementById('opHeroMotionMode');
+        const dotBtns = Array.from(document.querySelectorAll('#opHeroDots .op-collage-dot'));
+        const progressBar = document.getElementById('opHeroProgressBar');
+        let activeSlideIdx = 0;
+        let slideStartTs = performance.now();
+        const SLIDE_MS = 4500;
+        let pausedByHover = false;
 
-                const prevSrc = mainImgEl.src;
-                const prevAlt = mainImgEl.alt;
-                const prevTitle = mainTitleEl.textContent;
-                const prevTag = mainTagEl.textContent;
+        const swapMainTo = (src, alt, tag, title, modeLabel) => {
+            if (!mainImgEl || !mainTitleEl || !mainTagEl) return;
+            mainCard.classList.add('is-swapping');
+            setTimeout(() => {
+                mainImgEl.src = src;
+                if (alt) mainImgEl.alt = alt;
+                mainTitleEl.textContent = title;
+                mainTagEl.textContent = tag;
+                if (modeEl && modeLabel) modeEl.textContent = modeLabel;
+                mainCard.classList.remove('is-swapping');
+            }, 150);
+        };
 
-                mainImgEl.src = bImg.src;
-                mainImgEl.alt = bImg.alt;
-                mainTitleEl.textContent = bLbl.textContent;
-                mainTagEl.textContent = btn.getAttribute('data-tag') || 'TRACK SPOTLIGHT';
+        const setActiveDot = (idx) => {
+            activeSlideIdx = idx;
+            slideStartTs = performance.now();
+            dotBtns.forEach((d, i) => d.classList.toggle('is-active', i === idx));
+        };
 
-                bImg.src = prevSrc;
-                bImg.alt = prevAlt;
-                bLbl.textContent = prevTitle;
-                btn.setAttribute('data-tag', prevTag);
+        dotBtns.forEach((dot, idx) => {
+            dot.addEventListener('click', () => {
+                setActiveDot(idx);
+                swapMainTo(
+                    dot.getAttribute('data-src') || '',
+                    dot.getAttribute('aria-label') || '',
+                    dot.getAttribute('data-tag') || 'LIVE ARENA',
+                    dot.getAttribute('data-title') || 'Build. Pitch. Outplay.',
+                    dot.getAttribute('data-mode') || 'HACKATHON MODE'
+                );
             });
         });
+
+        if (!prefersReducedMotion && dotBtns.length > 1) {
+            collageRoot?.addEventListener('pointerenter', () => { pausedByHover = true; });
+            collageRoot?.addEventListener('pointerleave', () => {
+                pausedByHover = false;
+                slideStartTs = performance.now();
+            });
+
+            const tickHeroCarousel = (now) => {
+                if (!pausedByHover) {
+                    const elapsed = now - slideStartTs;
+                    const pct = Math.min(100, (elapsed / SLIDE_MS) * 100);
+                    if (progressBar) progressBar.style.width = `${pct.toFixed(1)}%`;
+                    if (elapsed >= SLIDE_MS) {
+                        const nextIdx = (activeSlideIdx + 1) % dotBtns.length;
+                        const nextDot = dotBtns[nextIdx];
+                        setActiveDot(nextIdx);
+                        swapMainTo(
+                            nextDot.getAttribute('data-src') || '',
+                            nextDot.getAttribute('aria-label') || '',
+                            nextDot.getAttribute('data-tag') || 'LIVE ARENA',
+                            nextDot.getAttribute('data-title') || 'Build. Pitch. Outplay.',
+                            nextDot.getAttribute('data-mode') || 'HACKATHON MODE'
+                        );
+                    }
+                }
+                requestAnimationFrame(tickHeroCarousel);
+            };
+            requestAnimationFrame(tickHeroCarousel);
+        }
+    }
+
+    // 8B. Motion Tech Grid & Cyber Constellation Particle Canvas over Hero Showcase
+    const motionCanvas = document.getElementById('opHeroMotionCanvas');
+    if (motionCanvas && !prefersReducedMotion) {
+        const ctx = motionCanvas.getContext('2d');
+        if (ctx) {
+            let w = 0;
+            let h = 0;
+            let mouseX = -999;
+            let mouseY = -999;
+            let isVisible = true;
+            const particles = Array.from({ length: 28 }, (_, i) => ({
+                x: Math.random(),
+                y: Math.random(),
+                vx: (Math.random() - 0.5) * 0.0014,
+                vy: (Math.random() - 0.5) * 0.0014,
+                r: i % 5 === 0 ? 2.4 : 1.4,
+                red: i % 3 !== 0,
+            }));
+
+            const resizeCanvas = () => {
+                const dpr = Math.min(window.devicePixelRatio || 1, 2);
+                const rect = motionCanvas.getBoundingClientRect();
+                w = rect.width;
+                h = rect.height;
+                motionCanvas.width = Math.max(1, Math.floor(w * dpr));
+                motionCanvas.height = Math.max(1, Math.floor(h * dpr));
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            };
+            resizeCanvas();
+            window.addEventListener('resize', resizeCanvas);
+
+            collageRoot?.addEventListener('pointermove', (ev) => {
+                const rect = motionCanvas.getBoundingClientRect();
+                mouseX = ev.clientX - rect.left;
+                mouseY = ev.clientY - rect.top;
+            });
+            collageRoot?.addEventListener('pointerleave', () => {
+                mouseX = -999;
+                mouseY = -999;
+            });
+
+            if ('IntersectionObserver' in window) {
+                const io = new IntersectionObserver((entries) => {
+                    isVisible = entries[0]?.isIntersecting ?? true;
+                }, { threshold: 0.05 });
+                io.observe(motionCanvas);
+            }
+
+            let gridOffset = 0;
+            const drawMotionFrame = () => {
+                if (isVisible && w > 0 && h > 0) {
+                    ctx.clearRect(0, 0, w, h);
+
+                    // Subtle scrolling cyber grid lines along outer frame
+                    gridOffset = (gridOffset + 0.32) % 36;
+                    ctx.strokeStyle = 'rgba(217, 34, 42, 0.11)';
+                    ctx.lineWidth = 1;
+                    ctx.beginPath();
+                    for (let x = gridOffset; x < w; x += 36) {
+                        ctx.moveTo(x, 0);
+                        ctx.lineTo(x, h);
+                    }
+                    for (let y = gridOffset; y < h; y += 36) {
+                        ctx.moveTo(0, y);
+                        ctx.lineTo(w, y);
+                    }
+                    ctx.stroke();
+
+                    // Particle constellation nodes + links
+                    for (let i = 0; i < particles.length; i++) {
+                        const p = particles[i];
+                        p.x += p.vx;
+                        p.y += p.vy;
+                        if (p.x < 0 || p.x > 1) p.vx *= -1;
+                        if (p.y < 0 || p.y > 1) p.vy *= -1;
+                        p.x = Math.max(0, Math.min(1, p.x));
+                        p.y = Math.max(0, Math.min(1, p.y));
+
+                        const px = p.x * w;
+                        const py = p.y * h;
+                        const dm = Math.hypot(px - mouseX, py - mouseY);
+                        if (dm < 95 && dm > 1) {
+                            p.x += ((px - mouseX) / dm) * 0.0022;
+                            p.y += ((py - mouseY) / dm) * 0.0022;
+                        }
+
+                        for (let j = i + 1; j < particles.length; j++) {
+                            const q = particles[j];
+                            const qx = q.x * w;
+                            const qy = q.y * h;
+                            const dist = Math.hypot(px - qx, py - qy);
+                            if (dist < 105) {
+                                const alpha = (1 - dist / 105) * 0.34;
+                                ctx.strokeStyle = `rgba(255, 71, 80, ${alpha.toFixed(3)})`;
+                                ctx.lineWidth = 0.9;
+                                ctx.beginPath();
+                                ctx.moveTo(px, py);
+                                ctx.lineTo(qx, qy);
+                                ctx.stroke();
+                            }
+                        }
+
+                        ctx.fillStyle = p.red ? 'rgba(255, 75, 84, 0.85)' : 'rgba(242, 242, 237, 0.72)';
+                        ctx.beginPath();
+                        ctx.arc(px, py, p.r, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                }
+                requestAnimationFrame(drawMotionFrame);
+            };
+            requestAnimationFrame(drawMotionFrame);
+        }
     }
 
     // 9. Interactive Playground Tabs (3D Lab Seats | Blind Rubric | QR Pass)

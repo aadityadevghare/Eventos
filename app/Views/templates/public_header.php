@@ -9,7 +9,7 @@ $seoDesc         = trim((string) ($metaDescription ?? 'OUTPLAY — Competition, 
 $seoKeywords     = trim((string) ($metaKeywords ?? 'OUTPLAY, hackathons, coding competitions, blind evaluation, 3D lab allocation, QR passes, digital certificates'));
 $seoRobots       = trim((string) ($metaRobots ?? ($isEditorialHome ? 'index, follow, max-image-preview:large' : 'noindex, nofollow, noarchive')));
 $seoCanonical    = trim((string) ($canonicalUrl ?? current_url()));
-$seoOgImage      = trim((string) ($ogImage ?? base_url('assets/img/outplay/hero-code-sprint.jpg')));
+$seoOgImage      = trim((string) ($ogImage ?? base_url('assets/img/outplay/hackathon-solo.jpg')));
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -45,7 +45,7 @@ $seoOgImage      = trim((string) ($ogImage ?? base_url('assets/img/outplay/hero-
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
     <link href="<?= base_url('assets/css/app.css?v=7') ?>" rel="stylesheet">
-    <link href="<?= base_url('assets/css/home-editorial.css?v=12') ?>" rel="stylesheet">
+    <link href="<?= base_url('assets/css/home-editorial.css?v=15') ?>" rel="stylesheet">
 </head>
 <body class="ds-home-editorial<?= $isEditorialHome ? '' : ' op-inner-public' ?> d-flex flex-column min-vh-100">
 <nav id="<?= $isEditorialHome ? 'opNavbar' : 'pubNavbar' ?>" class="navbar navbar-expand-lg navbar-dark ed-navbar op-navbar<?= $isEditorialHome ? '' : ' op-navbar-solid is-scrolled' ?>">

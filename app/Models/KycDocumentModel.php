@@ -71,6 +71,12 @@ class KycDocumentModel extends Model
             'remarks'             => $reason,
             'updated_at'          => $now,
         ]);
+
+        // Cancel any previously active event pass when a registration is rejected
+        $this->db->table('event_passes')->where('registration_id', $registrationId)->update([
+            'status'     => 'cancelled',
+            'updated_at' => $now,
+        ]);
         $this->db->transComplete();
     }
 

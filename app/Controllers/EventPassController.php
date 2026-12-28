@@ -50,6 +50,11 @@ class EventPassController extends BaseController
             return $this->response->setStatusCode(403)->setBody('Forbidden');
         }
 
+        $isPassStaff = has_any_permission(['passes.manage', 'passes.scan']);
+        if (! $isPassStaff && (($pass['status'] ?? '') === 'cancelled' || ($pass['registration_approval_status'] ?? 'approved') !== 'approved')) {
+            return $this->response->setStatusCode(403)->setBody('Forbidden: Pass has been cancelled or registration is no longer approved.');
+        }
+
         $qrSvc     = new QrAndPdfService();
         $payload   = json_encode(['pass_uid' => $pass['pass_uid'], 'token' => $pass['qr_token'], 'event_id' => (int) $pass['event_id']]);
         $qrDataUri = $qrSvc->generateQrDataUri($payload);

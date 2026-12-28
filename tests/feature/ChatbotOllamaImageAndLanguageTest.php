@@ -555,6 +555,141 @@ class ChatbotOllamaImageAndLanguageTest extends CIUnitTestCase
         $this->assertStringContainsString('नमस्कार', (string) $res['reply']);
     }
 
+    public function testRegionalGoogleLanguagesDetectionAndTtsMapping(): void
+    {
+        try {
+            $db = Database::connect('default');
+            $db->initialize();
+        } catch (\Throwable $e) {
+            $this->markTestSkipped('MySQL unavailable: ' . $e->getMessage());
+            return;
+        }
+
+        $ai        = new AIProviderService(['provider' => 'gemini', 'gemini_key' => 'test-key']);
+        $assistant = $this->buildAssistant($ai, $db);
+
+        $resolveLang = new \ReflectionMethod($assistant, 'resolveTargetLanguage');
+        $resolveLang->setAccessible(true);
+
+        $langSamples = [
+            'speak in gujrati'                      => 'gu',
+            'gujrati me baat karo'                  => 'gu',
+            'speak in hineglish'                    => 'hi_latn',
+            'hineglish mai baat karo'               => 'hi_latn',
+            'speak in maithli'                      => 'mai',
+            'speak in bhojpuri'                     => 'bho',
+            'speak in sanskrit'                     => 'sa',
+            'speak in tulu'                         => 'tcy',
+            'speak in rajasthani'                   => 'raj',
+            'speak in swahili'                      => 'sw',
+            'speak in daya language'                => 'en',
+            'write python script'                   => 'en',
+            'speak clearly please'                  => 'en',
+            'pagal chuppp'                          => 'en',
+            'talk in telgu'                         => 'te',
+            'in marati'                             => 'mr',
+            'मला स्पर्धांची माहिती सांगा'       => 'mr',
+            'मुझे इवेंट्स के बारे में बताओ'       => 'hi',
+            'मलाई प्रतियोगिताको जानकारी दिनुहोस्' => 'ne',
+            'तुका कितें जाय सांगा'               => 'kok',
+            'મારે સ્પર્ધા વિશે જાણવું છે'         => 'gu',
+            'எனக்கு போட்டி விவரங்கள் வேண்டும்'    => 'ta',
+            'నాకు పోటీ వివరాలు కావాలి'           => 'te',
+            'ನನಗೆ ಸ್ಪರ್ಧೆಯ ಮಾಹಿತಿ ಬೇಕು'           => 'kn',
+            'എനിക്ക് മത്സര വിവരങ്ങൾ വേണം'       => 'ml',
+            'আমাকে প্রতিযোগিতার তথ্য দিন'         => 'bn',
+            'মোক প্ৰতিযোগিতাৰ তথ্য দিয়ক'          => 'as',
+            'ਮੈਨੂੰ ਮੁਕਾਬਲੇ ਦੀ ਜਾਣਕਾਰੀ ਦਿਓ'       => 'pa',
+            'ମୋତେ ପ୍ରତିଯୋଗିତାର ତଥ୍ୟ ଦିଅନ୍ତୁ'      => 'or',
+            'السلام علیکم مجھے مقابلے کی تفصیل بتائیں' => 'ur',
+            '안녕하세요 경쟁 안내 부탁해요'            => 'ko',
+            '你好，请告诉我比赛信息'                   => 'zh',
+            'こんにちは、イベントを教えてください'       => 'ja',
+        ];
+
+        foreach ($langSamples as $input => $expectedCode) {
+            $resolved = $resolveLang->invoke($assistant, $input, 'auto');
+            $this->assertSame($expectedCode, $resolved['code'], "Failed detection for: {$input}");
+        }
+
+        $this->assertTrue($ai->isAudioTtsAvailable());
+
+        $ttsResolve = new \ReflectionMethod($ai, 'resolveGoogleTtsLang');
+        $ttsResolve->setAccessible(true);
+
+        $this->assertSame('mr', $ttsResolve->invoke($ai, 'नमस्कार तुमची माहिती येथे आहे', 'mr-IN'));
+        $this->assertSame('gu', $ttsResolve->invoke($ai, 'નમસ્તે માહિતી અહીં છે', 'auto'));
+        $this->assertSame('ta', $ttsResolve->invoke($ai, 'வணக்கம் தகவல் இங்கே உள்ளது', 'auto'));
+        $this->assertSame('te', $ttsResolve->invoke($ai, 'నమస్కారం వివరాలు ఇక్కడ ఉన్నాయి', 'auto'));
+        $this->assertSame('kn', $ttsResolve->invoke($ai, 'ನಮಸ್ಕಾರ ಮಾಹಿತಿ ಇಲ್ಲಿದೆ', 'auto'));
+        $this->assertSame('ml', $ttsResolve->invoke($ai, 'നമസ്കാരം വിവരങ്ങൾ ഇവിടെയുണ്ട്', 'auto'));
+        $this->assertSame('bn', $ttsResolve->invoke($ai, 'নমস্কার তথ্য এখানে আছে', 'auto'));
+        $this->assertSame('pa', $ttsResolve->invoke($ai, 'ਸਤ ਸ੍ਰੀ ਅਕਾਲ ਜਾਣਕਾਰੀ ਇੱਥੇ ਹੈ', 'auto'));
+        $this->assertSame('zh-CN', $ttsResolve->invoke($ai, '你好', 'zh-CN'));
+        $this->assertSame('ko', $ttsResolve->invoke($ai, '안녕하세요', 'auto'));
+        $this->assertSame('en-in', $ttsResolve->invoke($ai, 'Hello welcome to OUTPLAY', 'en-IN'));
+    }
+
+    public function testGujaratiStickyLockDoesNotBreakOnSingleNoiseTokenAndHinglishSwitchStaysClean(): void
+    {
+        try {
+            $db = Database::connect('default');
+            $db->initialize();
+        } catch (\Throwable $e) {
+            $this->markTestSkipped('MySQL unavailable: ' . $e->getMessage());
+            return;
+        }
+
+        $prompts = [];
+        $turn    = 0;
+        $ai      = new AIProviderService([
+            'provider'        => 'ollama',
+            'ollama_base_url' => 'http://127.0.0.1:11434',
+            'ollama_model'    => 'llama3.2',
+        ], static function (string $url, string $body) use (&$prompts, &$turn): array {
+            $turn++;
+            $decoded   = json_decode($body, true);
+            $prompts[] = (string) ($decoded['messages'][0]['content'] ?? '');
+
+            $reply = match ($turn) {
+                1       => 'નમસ્તે! હું તમારી શું મદદ કરી શકું?',
+                2       => 'હા, હું ગુજરાતીમાં જ વાત કરી રહી છું.',
+                default => 'Haan bilkul! Ab hum Hinglish mein baat kar rahe hain.',
+            };
+
+            return [
+                'status' => 200,
+                'error'  => '',
+                'body'   => json_encode([
+                    'model'   => 'llama3.2',
+                    'message' => ['role' => 'assistant', 'content' => $reply],
+                ], JSON_UNESCAPED_UNICODE),
+            ];
+        });
+
+        $assistant = $this->buildAssistant($ai, $db);
+
+        $r1 = $assistant->handleMessage('speak in gujrati', null, 'phpunit_gu_hing', $this->presidentActor(), 'auto');
+        $this->trackCleanup($db, $r1);
+        $this->assertTrue($r1['ok']);
+        $this->assertSame('gu', $r1['lang']);
+        $this->assertTrue($r1['explicit_lang']);
+
+        // Single ambiguous overlap word "koi" should NOT break the explicit Gujarati thread lock
+        $r2 = $assistant->handleMessage('Or something camera show mari koi', (string) $r1['thread_uid'], 'phpunit_gu_hing', $this->presidentActor(), 'auto');
+        $this->trackCleanup($db, $r2);
+        $this->assertTrue($r2['ok']);
+        $this->assertSame('gu', $r2['lang']);
+        $this->assertStringContainsString('LOCKED OUTPUT LANGUAGE: Gujarati', $prompts[1] ?? '');
+
+        // Explicit Hinglish request cleanly switches out of Gujarati with pure Hinglish prompt rules
+        $r3 = $assistant->handleMessage('ab hinglish me baat karo yaar', (string) $r1['thread_uid'], 'phpunit_gu_hing', $this->presidentActor(), 'auto');
+        $this->trackCleanup($db, $r3);
+        $this->assertTrue($r3['ok']);
+        $this->assertSame('hi_latn', $r3['lang']);
+        $this->assertStringNotContainsString('Gujarati (ગુજરાતી', $prompts[2] ?? '');
+    }
+
     private function buildAssistant(AIProviderService $ai, $db): ChatbotAssistantService
     {
         $perm    = new ChatPermissionService();

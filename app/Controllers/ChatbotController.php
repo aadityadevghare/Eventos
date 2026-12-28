@@ -82,6 +82,9 @@ class ChatbotController extends BaseController
             'image_url'     => $result['image_url'] ?? null,
             'images'        => $result['images'] ?? [],
             'data_grounded' => (bool) ($result['data_grounded'] ?? false),
+            'lang'          => $result['lang'] ?? 'en',
+            'explicit_lang' => (bool) ($result['explicit_lang'] ?? false),
+            'speech_locale' => $result['speech_locale'] ?? 'en-IN',
         ]);
     }
 
@@ -178,11 +181,12 @@ class ChatbotController extends BaseController
     public function tts()
     {
         $text = trim((string) $this->request->getPost('text'));
+        $lang = trim((string) $this->request->getPost('lang'));
         if ($text === '') {
             return $this->jsonOk(['use_browser' => true]);
         }
 
-        $tts = (new AIProviderService())->synthesizeSpeech($text);
+        $tts = (new AIProviderService())->synthesizeSpeech($text, $lang);
         if (! empty($tts['ok']) && ! empty($tts['audio_base64'])) {
             return $this->jsonOk([
                 'use_browser'  => false,

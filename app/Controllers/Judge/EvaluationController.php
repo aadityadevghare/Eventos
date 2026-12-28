@@ -99,6 +99,11 @@ class EvaluationController extends BaseController
             return redirect()->to(base_url('judge/evaluate/' . $assignmentId))->with('error', 'This evaluation is locked or recused and cannot be edited unless reopened by an authorized coordinator.');
         }
 
+        $subRow = $this->submissionModel->find((int) $assignment['submission_id']);
+        if ($subRow && ($subRow['president_verification_status'] ?? 'pending') === 'rejected') {
+            return redirect()->to(base_url('judge/evaluate/' . $assignmentId))->with('error', 'This submission was returned for revision by the College President and cannot be evaluated until re-verified.');
+        }
+
         $mode     = strtolower((string) ($this->request->getPost('action_mode') ?: 'lock'));
         $isDraft  = ($mode === 'draft');
         $round    = $this->roundModel->find((int) $assignment['round_id']);

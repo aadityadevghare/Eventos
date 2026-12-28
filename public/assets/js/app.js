@@ -78,6 +78,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const baseUrl = document.querySelector('meta[name="base-url"]')?.getAttribute('content') || '/';
 
     let activeThreadUid = null;
+    let activeSpeechLocale = 'en-IN';
     let historyLoaded = false;
     let isSending = false;
     let autoSpeakEnabled = false;
@@ -120,8 +121,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (vl === locale.toLowerCase()) s += 24;
         else if (vl.startsWith(langPrefix + '-') || vl === langPrefix) s += 18;
 
-        // Exclude harsh male desktop voices so fallback never flips gender/tone mid-conversation
-        if (/\b(david|mark|ravi|hemant|george|richard|prabhat|madhur)\b/.test(name) && !isNeuralVoice(v)) s -= 200;
+        // Exclude harsh male & novelty desktop voices so fallback never flips gender/tone mid-conversation
+        if (/\b(david|mark|ravi|hemant|george|richard|prabhat|madhur|rishi|aman|daniel|fred|ralph|albert|junior|bruce|bad\s+news|good\s+news|bahh|bells|boing|bubbles|cellos|wobble|jester|organ|superstar|trinoids|whisper|zarvox)\b/.test(name) && !isNeuralVoice(v)) s -= 200;
         if (/desktop|espeak/.test(name)) s -= 45;
         if (/\b(hazel|susan|heera|kalpana|zira)\b/.test(name) && !isNeuralVoice(v)) s -= 30;
         return s;
@@ -170,22 +171,41 @@ document.addEventListener('DOMContentLoaded', () => {
     const detectSpeechLocale = (text) => {
         const s = String(text || '');
         if (/[\u0900-\u097F]/.test(s)) {
+            if (/(^|[^\u0900-\u097FA-Za-z0-9_])(छ|छन्|छैन|तपाईं|मलाई|मेरो|कस्तो|नेपाली|गर्नुहोस्|दिनुहोस्|प्रतियोगिताको)(?=$|[^\u0900-\u097FA-Za-z0-9_])/.test(s)) {
+                return 'ne-NP';
+            }
             if (/\u0933/.test(s) || /(^|[^\u0900-\u097FA-Za-z0-9_])(आहे|आहेत|नाही|नाहीत|माझ्या|माझा|माझी|तुमचा|तुमची|तुमच्या|तुम्ही|मी|मला|काय|कसे|कशी|कसा|कधी|कुठे|सांगा|दाखवा|बघा|मिळवा|कळवा|स्पर्धा|नोंदणी|खर्च|अहवाल|मराठी|तयार|करा|करू|होय|माहिती|इव्हेंट|इव्हेंट्स|वेळापत्रक|प्रमाणपत्र|कृपया|येथे|धन्यवाद|नमस्कार|आणि|किंवा|साठी|मधील|पासून|शकता|हवे|झाले|आसा|म्हाका|कितें)(?=$|[^\u0900-\u097FA-Za-z0-9_])/.test(s)) {
                 return 'mr-IN';
             }
             return 'hi-IN';
         }
+        if (/[\u0980-\u09FF]/.test(s)) {
+            return /[\u09F0\u09F1]|অসমীয়া|নমস্কাৰ|কেনেকুৱা|মোক|আপুনি/.test(s) ? 'as-IN' : 'bn-IN';
+        }
         if (/[\u0A80-\u0AFF]/.test(s)) return 'gu-IN';
         if (/[\u0B80-\u0BFF]/.test(s)) return 'ta-IN';
         if (/[\u0C00-\u0C7F]/.test(s)) return 'te-IN';
-        if (/[\u0980-\u09FF]/.test(s)) return 'bn-IN';
         if (/[\u0C80-\u0CFF]/.test(s)) return 'kn-IN';
         if (/[\u0D00-\u0D7F]/.test(s)) return 'ml-IN';
         if (/[\u0A00-\u0A7F]/.test(s)) return 'pa-IN';
         if (/[\u0B00-\u0B7F]/.test(s)) return 'or-IN';
-        if (/[\u0600-\u06FF]/.test(s)) return 'ar-SA';
-        if (/[\u3040-\u30FF\u4E00-\u9FAF]/.test(s)) return 'ja-JP';
+        if (/[\u0D80-\u0DFF]/.test(s)) return 'si-LK';
+        if (/[\u0600-\u06FF]/.test(s)) {
+            return /[\u0679\u067E\u0686\u0688\u0691\u0698\u06BA\u06BE\u06C1\u06D2]|سلام|کیسے|ہو|ہے/.test(s) ? 'ur-PK' : 'ar-SA';
+        }
+        if (/[\u3040-\u30FF]/.test(s)) return 'ja-JP';
+        if (/[\uAC00-\uD7AF]/.test(s)) return 'ko-KR';
+        if (/[\u4E00-\u9FAF]/.test(s)) return 'zh-CN';
+        if (/[\u0E00-\u0E7F]/.test(s)) return 'th-TH';
+        if (/[\u0400-\u04FF]/.test(s)) return 'ru-RU';
         if (/\b(kasa|kashi|aahe|aahet|ahe|nondani|spardha|kharch|ahwal|marathi|sanga|dakhva|kuthe|kevha|tumhi|majhya|koso|maka|tuka|kitem)\b/i.test(s)) return 'mr-IN';
+        if (/\b(kem\s*cho|chhe|tame|tamne|kyare|majama)\b/i.test(s)) return 'gu-IN';
+        if (/\b(vanakkam|eppo|enna|eppadi|sollunga|irukku|nanri)\b/i.test(s)) return 'ta-IN';
+        if (/\b(namaskaram|ela\s+unnaru|cheppandi|dhanyavadalu)\b/i.test(s)) return 'te-IN';
+        if (/\b(namaskara|hegiddira|yavaga|heli)\b/i.test(s)) return 'kn-IN';
+        if (/\b(sughamano|enthu|eppol|parayu|nanni)\b/i.test(s)) return 'ml-IN';
+        if (/\b(sat\s*sri\s*akal|kiven|tussi|tuhanu|veere)\b/i.test(s)) return 'pa-IN';
+        if (/\b(nomoshkar|kemon\s+acho|dhonnobad)\b/i.test(s)) return 'bn-IN';
         if (/\b(kaise|kya|batao|banao|karo|chahiye|mujhe|namaste|hinglish|bhai|yaar|aaj|hai|hain|nahi|haan)\b/i.test(s)) return 'hi-IN';
         return 'en-IN';
     };
@@ -305,17 +325,15 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (triggerBtn && activeSpeakBtn !== triggerBtn) return;
 
-        // Only switch locale when message actually contains non-Latin script (Hindi/Marathi/Tamil/Telugu/etc.);
-        // keep English, Hinglish, and Romanized replies on ONE locked voice so voice never flips!
-        const hasNonLatinScript = /[^\u0000-\u024F\s.,!?'"():;\-0-9]/.test(spoken);
+        // Only switch locale when message actually contains non-Latin script letters (Hindi/Marathi/Gujarati/Tamil/Telugu/etc.);
+        // keep English, Hinglish, and Romanized replies on ONE locked voice so punctuation/currency never flips the voice!
+        const hasNonLatinScript = /[\u0400-\u04FF\u0600-\u06FF\u0900-\u0DFF\u0E00-\u0E7F\u3040-\u30FF\u4E00-\u9FAF\uAC00-\uD7AF]/.test(spoken);
         const locale = hasNonLatinScript ? detectSpeechLocale(spoken) : 'en-IN';
         const { voice: bestVoice, isFallbackDevanagari } = pickSweetestVoice(locale);
         const natural = isNeuralVoice(bestVoice);
         const preparedText = isFallbackDevanagari ? normalizeMarathiForDevanagariFallback(spoken) : spoken;
-        const chunks = splitSpeechChunks(preparedText);
+        const chunks = (isFallbackDevanagari || preparedText.length > 220) ? splitSpeechChunks(preparedText) : [preparedText];
         const myToken = speechPlaybackToken;
-
-        setVoiceStatus(isFallbackDevanagari ? 'Speaking Marathi · Soft Fixed Voice' : 'Speaking · Soft Fixed Voice');
 
         const speakChunkAt = (idx) => {
             if (myToken !== speechPlaybackToken || (triggerBtn && activeSpeakBtn !== triggerBtn)) {
@@ -430,7 +448,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
                     activeAudioSource = src;
                     if (triggerBtn) triggerBtn.innerHTML = '<i class="bi bi-stop-fill me-1"></i>Stop';
-                    setVoiceStatus('Speaking · Gentle AI Voice');
                     src.onended = () => {
                         if (activeAudioSource === src) activeAudioSource = null;
                         if (activeSpeakBtn === triggerBtn) stopSpeaking();
@@ -457,7 +474,6 @@ document.addEventListener('DOMContentLoaded', () => {
         persistentHtmlAudio.volume = 0.84;
         activeAudioEl = persistentHtmlAudio;
         if (triggerBtn) triggerBtn.innerHTML = '<i class="bi bi-stop-fill me-1"></i>Stop';
-        setVoiceStatus('Speaking · Gentle AI Voice');
         persistentHtmlAudio.onended = () => {
             if (activeSpeakBtn === triggerBtn) stopSpeaking();
             setVoiceStatus('');
@@ -477,7 +493,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const spoken = cleanTextForSpeech(rawText);
         if (!spoken) return;
-        const ttsText = spoken.length > 480 ? spoken.slice(0, 480).replace(/\s+\S*$/, '') : spoken;
+        const ttsText = spoken.length > 900 ? spoken.slice(0, 900).replace(/\s+\S*$/, '') : spoken;
+        const ttsLang = detectSpeechLocale(spoken);
+        const ttsCacheKey = `${ttsLang}|${ttsText}`;
 
         if (triggerBtn) {
             activeSpeakBtn = triggerBtn;
@@ -487,17 +505,26 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         const serverTtsEnabled = chatPanel?.getAttribute('data-server-tts') === '1';
-        if (serverTtsEnabled) {
-            if (ttsAudioCache.has(ttsText)) {
-                const cached = ttsAudioCache.get(ttsText);
+        // Keep English, Hinglish, Romanized replies, Hindi, and Marathi on the locked soft browser voice (b6e56b7);
+        // route non-Devanagari regional native scripts (Gujarati, Tamil, Telugu, Kannada, Malayalam, Bengali, Punjabi, etc.) to server TTS.
+        const hasRegionalServerScript = /[\u0980-\u0DFF\u0E00-\u0E7F\u3040-\u30FF\u4E00-\u9FAF\uAC00-\uD7AF\u0400-\u04FF\u0600-\u06FF]/.test(spoken)
+            || ttsLang === 'ne-NP';
+        const needsRegionalServerTts = hasRegionalServerScript && !['en-IN', 'hi-IN', 'mr-IN'].includes(ttsLang);
+        if (serverTtsEnabled || needsRegionalServerTts) {
+            if (ttsAudioCache.has(ttsCacheKey)) {
+                const cached = ttsAudioCache.get(ttsCacheKey);
                 playWavBytesSoftly(cached.bytes, cached.mime, ttsText, triggerBtn);
                 return;
             }
 
-            setVoiceStatus('Preparing gentle voice...');
             const ctrl = new AbortController();
+            let timedOut = false;
+            const ttsTimer = setTimeout(() => {
+                timedOut = true;
+                try { ctrl.abort(); } catch (_) {}
+            }, 4500);
             ttsAbortCtrl = ctrl;
-            const body = new URLSearchParams({ text: ttsText });
+            const body = new URLSearchParams({ text: ttsText, lang: ttsLang });
 
             fetch(`${baseUrl}chatbot/tts`, {
                 method: 'POST',
@@ -511,12 +538,13 @@ document.addEventListener('DOMContentLoaded', () => {
             })
                 .then((res) => res.json())
                 .then((ttsData) => {
+                    clearTimeout(ttsTimer);
                     if (ttsAbortCtrl === ctrl) ttsAbortCtrl = null;
                     if (triggerBtn && activeSpeakBtn !== triggerBtn) return;
                     if (ttsData.ok && !ttsData.use_browser && ttsData.audio_base64) {
                         const bytes = base64ToUint8(ttsData.audio_base64);
                         const mime = ttsData.mime || 'audio/wav';
-                        ttsAudioCache.set(ttsText, { bytes, mime });
+                        ttsAudioCache.set(ttsCacheKey, { bytes, mime });
                         playWavBytesSoftly(bytes, mime, ttsText, triggerBtn);
                     } else {
                         if (triggerBtn) triggerBtn.innerHTML = '<i class="bi bi-stop-fill me-1"></i>Stop';
@@ -524,8 +552,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                 })
                 .catch((err) => {
+                    clearTimeout(ttsTimer);
                     if (ttsAbortCtrl === ctrl) ttsAbortCtrl = null;
-                    if (err && err.name === 'AbortError') return;
+                    if (err && err.name === 'AbortError' && !timedOut) return;
                     if (triggerBtn && activeSpeakBtn !== triggerBtn) return;
                     if (triggerBtn) triggerBtn.innerHTML = '<i class="bi bi-stop-fill me-1"></i>Stop';
                     speakWithBrowserVoice(ttsText, triggerBtn);
@@ -916,6 +945,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             const trData = await trRes.json();
                             if (trData.ok) {
                                 activeThreadUid = t.thread_uid;
+                                activeSpeechLocale = 'en-IN';
                                 chatThreadList.querySelectorAll('.ds-chat-thread-item').forEach((el) => {
                                     el.classList.toggle('active', el.dataset.threadUid === t.thread_uid);
                                 });
@@ -964,6 +994,7 @@ document.addEventListener('DOMContentLoaded', () => {
                                     row.remove();
                                     if (t.thread_uid === activeThreadUid) {
                                         activeThreadUid = null;
+                                        activeSpeechLocale = 'en-IN';
                                         if (chatMessages) {
                                             chatMessages.innerHTML = initialMessagesMarkup;
                                             bindQuickChips();
@@ -1027,6 +1058,11 @@ document.addEventListener('DOMContentLoaded', () => {
             if (data.thread_uid) {
                 activeThreadUid = data.thread_uid;
             }
+            if (data.explicit_lang && data.speech_locale) {
+                activeSpeechLocale = data.speech_locale;
+            } else if (data.explicit_lang === false) {
+                activeSpeechLocale = 'en-IN';
+            }
 
             if (data.ok) {
                 appendChatBubble(data.reply || 'Done.', 'bot', {
@@ -1078,7 +1114,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 unlockAudioCtx();
                 recognition = new SpeechRecognitionApi();
                 const navLang = (navigator.language || '').trim();
-                recognition.lang = (!navLang || navLang.toLowerCase().startsWith('en')) ? 'en-IN' : navLang;
+                const fallbackRecLang = (!navLang || navLang.toLowerCase().startsWith('en')) ? 'en-IN' : navLang;
+                recognition.lang = (activeSpeechLocale && activeSpeechLocale !== 'en-IN') ? activeSpeechLocale : fallbackRecLang;
                 recognition.continuous = true;
                 recognition.interimResults = true;
                 recognition.maxAlternatives = 1;
@@ -1098,7 +1135,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     isListening = true;
                     chatMicBtn.classList.add('is-listening');
                     chatMicBtn.setAttribute('aria-pressed', 'true');
-                    setVoiceStatus('Listening — speak now (tap mic again to send)...');
+                    setVoiceStatus(`Listening (${recognition.lang}) — speak now...`);
                     clearTimeout(micSilenceTimer);
                     micSilenceTimer = setTimeout(() => {
                         if (isListening && recognition && !hadSpeech) {
@@ -1178,6 +1215,7 @@ document.addEventListener('DOMContentLoaded', () => {
     chatExpandBtn?.addEventListener('click', () => chatPanel?.classList.toggle('expanded'));
 
     chatNewBtn?.addEventListener('click', async () => {
+        activeSpeechLocale = 'en-IN';
         chatHistoryDrawer?.classList.add('d-none');
         chatReportDrawer?.classList.add('d-none');
         try {

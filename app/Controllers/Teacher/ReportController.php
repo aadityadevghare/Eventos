@@ -357,12 +357,7 @@ class ReportController extends BaseController
         if (! $m) {
             return redirect()->back()->with('error', 'Media record not found.');
         }
-        $rel = ltrim((string) $m['file_path'], '/');
-        foreach ([FCPATH . $rel, ROOTPATH . $rel] as $p) {
-            if (is_file($p)) {
-                @unlink($p);
-            }
-        }
+        (new FileUploadService($this->db))->deletePublic((string) ($m['file_path'] ?? ''));
         $cacheGlob = glob(rtrim(WRITEPATH, '/\\') . '/cache/report_docs/' . $mediaId . '_*/*.png') ?: [];
         foreach ($cacheGlob as $cg) {
             @unlink($cg);

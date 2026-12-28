@@ -18,7 +18,8 @@ class SubmissionIntegrityService
     {
         $url = strtolower(trim($url));
         $url = preg_replace('#^https?://(www\.)?#', '', $url);
-        $url = preg_replace('/\.git$/', '', $url);
+        $url = rtrim((string) $url, '/');
+        $url = preg_replace('/\.git$/', '', (string) $url);
         return rtrim((string) $url, '/');
     }
 

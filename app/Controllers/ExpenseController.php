@@ -83,7 +83,8 @@ class ExpenseController extends BaseController
 
         $bill = $this->request->getFile('bill_file');
         if ($bill && $bill->isValid() && ! $bill->hasMoved()) {
-            $up = (new FileUploadService($this->db))->storePrivate($bill, 'expenses', ['png', 'jpg', 'jpeg', 'webp', 'pdf'], 8192);
+            $uploadSvc = new FileUploadService($this->db);
+            $up        = $uploadSvc->storePrivate($bill, 'expenses', ['png', 'jpg', 'jpeg', 'webp', 'pdf'], 8192);
             if ($up['ok']) {
                 $this->expenseModel->insertAttachment([
                     'expense_id'        => $expId,
@@ -109,6 +110,16 @@ class ExpenseController extends BaseController
             return redirect()->back()->with('error', 'Expense entry not found.');
         }
 
+        $rules = [
+            'category_id'  => 'required|integer',
+            'title'        => 'required|min_length[2]|max_length[180]',
+            'amount'       => 'required|decimal|greater_than[0]',
+            'expense_date' => 'required',
+        ];
+        if (! $this->validate($rules)) {
+            return redirect()->back()->withInput()->with('error', implode(' ', $this->validator->getErrors()));
+        }
+
         $now = date('Y-m-d H:i:s');
         $this->expenseModel->update($id, [
             'category_id'  => (int) $this->request->getPost('category_id'),
@@ -124,8 +135,16 @@ class ExpenseController extends BaseController
 
         $bill = $this->request->getFile('bill_file');
         if ($bill && $bill->isValid() && ! $bill->hasMoved()) {
-            $up = (new FileUploadService($this->db))->storePrivate($bill, 'expenses', ['png', 'jpg', 'jpeg', 'webp', 'pdf'], 8192);
+            $uploadSvc = new FileUploadService($this->db);
+            $up        = $uploadSvc->storePrivate($bill, 'expenses', ['png', 'jpg', 'jpeg', 'webp', 'pdf'], 8192);
             if ($up['ok']) {
+                $oldAtts = $this->db->table('expense_attachments')->where('expense_id', $id)->get()->getResultArray();
+                foreach ($oldAtts as $oldAtt) {
+                    $uploadSvc->deletePrivate((string) ($oldAtt['file_path'] ?? ''));
+                }
+                if ($oldAtts !== []) {
+                    $this->db->table('expense_attachments')->where('expense_id', $id)->delete();
+                }
                 $this->expenseModel->insertAttachment([
                     'expense_id'        => $id,
                     'file_path'         => $up['relative_path'],
@@ -147,6 +166,15 @@ class ExpenseController extends BaseController
         $exp = $this->expenseModel->find($id);
         if (! $exp) {
             return redirect()->back()->with('error', 'Expense not found.');
+        }
+
+        $attachments = $this->db->table('expense_attachments')->where('expense_id', $id)->get()->getResultArray();
+        if ($attachments !== []) {
+            $uploadSvc = new FileUploadService($this->db);
+            foreach ($attachments as $att) {
+                $uploadSvc->deletePrivate((string) ($att['file_path'] ?? ''));
+            }
+            $this->db->table('expense_attachments')->where('expense_id', $id)->delete();
         }
 
         $this->expenseModel->update($id, ['deleted_at' => date('Y-m-d H:i:s')]);

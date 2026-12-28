@@ -968,23 +968,71 @@ class AIProviderService
 
     public function isAudioTtsAvailable(): bool
     {
-        return $this->geminiKey !== '' || $this->openaiKey !== '';
+        return $this->geminiKey !== '' || $this->openaiKey !== '' || function_exists('curl_init');
     }
 
     /**
-     * Synthesize natural human speech via Google Gemini Studio TTS (supports Hindi, English,
-     * Marathi, Konkani, Tamil, Telugu, Kannada, Malayalam, Bengali, Gujarati, Punjabi, etc.)
-     * or OpenAI TTS (`nova` warm female voice).
+     * Synthesize natural speech across Indian regional and global Google languages:
+     * 1) Gemini native TTS (`gemini-2.5-flash-preview-tts`, `gemini-3.8-flash-lite-tts`, etc.)
+     * 2) OpenAI TTS (`tts-1`, voice `nova`) when configured
+     * 3) Regional Google TTS (`translate.google.com/translate_tts`) across regional languages
+     *    (`mr`, `hi`, `gu`, `ta`, `te`, `kn`, `ml`, `bn`, `pa`, `ne`, `si`, `ur`, `en-in`, etc.)
      *
-     * @return array{ok: bool, audio_base64?: string, mime?: string}
+     * @return array{ok: bool, audio_base64?: string, mime?: string, provider?: string}
      */
-    public function synthesizeSpeech(string $text): array
+    public function synthesizeSpeech(string $text, string $langHint = ''): array
     {
         $clean = trim(mb_substr($text, 0, 1200));
-        if ($clean === '' || ($this->geminiKey === '' && $this->openaiKey === '') || $this->httpTransport !== null) {
+        if ($clean === '' || $this->httpTransport !== null) {
             return ['ok' => false];
         }
 
+        $googleTl = $this->resolveGoogleTtsLang($clean, $langHint);
+
+        // Primary: Instant (~250ms) regional Google TTS across all supported Indian & global languages
+        if (! in_array($googleTl, ['or', 'as'], true)) {
+            $gRes = $this->synthesizeGoogleRegionalTts($clean, $googleTl);
+            if (! empty($gRes['ok'])) {
+                return $gRes;
+            }
+        }
+
+        if ($this->openaiKey !== '' && function_exists('curl_init')) {
+            $url     = $this->aiBaseUrl . '/audio/speech';
+            $payload = [
+                'model'           => 'tts-1',
+                'voice'           => 'nova',
+                'input'           => $clean,
+                'speed'           => 0.96,
+                'response_format' => 'mp3',
+            ];
+
+            $ch = curl_init($url);
+            curl_setopt_array($ch, [
+                CURLOPT_POST           => true,
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_TIMEOUT        => 8,
+                CURLOPT_HTTPHEADER     => [
+                    'Content-Type: application/json',
+                    'Authorization: Bearer ' . $this->openaiKey,
+                ],
+                CURLOPT_POSTFIELDS     => json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            ]);
+            $raw    = curl_exec($ch);
+            $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+
+            if ($status >= 200 && $status < 300 && is_string($raw) && strlen($raw) > 256) {
+                return [
+                    'ok'           => true,
+                    'audio_base64' => base64_encode($raw),
+                    'mime'         => 'audio/mpeg',
+                    'provider'     => 'openai_tts',
+                ];
+            }
+        }
+
+        // Secondary fallback: Gemini native TTS (for Odia/Assamese or if Google regional TTS is unreachable)
         if ($this->geminiKey !== '') {
             $payload = [
                 'contents'         => [['parts' => [['text' => $clean]]]],
@@ -999,13 +1047,12 @@ class AIProviderService
                 ],
             ];
 
-            // Lock strictly ONE single model (`gemini-3.1-flash-tts-preview`) & ONE voice (`Vindemiatrix`) with temperature=0.0 so voice never drifts or switches models
-            foreach (['gemini-3.1-flash-tts-preview'] as $ttsModel) {
+            foreach (['gemini-2.5-flash-preview-tts', 'gemini-3.8-flash-lite-tts'] as $ttsModel) {
                 $url = 'https://generativelanguage.googleapis.com/v1beta/models/'
                     . rawurlencode($ttsModel)
                     . ':generateContent?key=' . urlencode($this->geminiKey);
 
-                $res = $this->httpPostJson($url, $payload, [], 20);
+                $res = $this->httpPostJson($url, $payload, [], 10);
                 if (! empty($res['ok'])) {
                     $inline = $res['json']['candidates'][0]['content']['parts'][0]['inlineData'] ?? [];
                     $b64    = (string) ($inline['data'] ?? '');
@@ -1020,6 +1067,7 @@ class AIProviderService
                                 'ok'           => true,
                                 'audio_base64' => $this->pcm16ToWavBase64($b64, $rate),
                                 'mime'         => 'audio/wav',
+                                'provider'     => 'gemini_tts',
                             ];
                         }
 
@@ -1027,49 +1075,244 @@ class AIProviderService
                             'ok'           => true,
                             'audio_base64' => $b64,
                             'mime'         => $mime !== '' ? $mime : 'audio/wav',
+                            'provider'     => 'gemini_tts',
                         ];
                     }
                 }
             }
         }
 
-        if ($this->openaiKey === '' || ! function_exists('curl_init')) {
+        return $this->synthesizeGoogleRegionalTts($clean, $googleTl);
+    }
+
+    private function resolveGoogleTtsLang(string $text, string $langHint): string
+    {
+        $hint = strtolower(trim($langHint));
+        if ($hint !== '' && $hint !== 'auto') {
+            $map = [
+                'mr-in' => 'mr', 'mr' => 'mr',
+                'kok-in' => 'mr', 'kok' => 'mr',
+                'ne-np' => 'ne', 'ne' => 'ne',
+                'hi-in' => 'hi', 'hi' => 'hi',
+                'gu-in' => 'gu', 'gu' => 'gu',
+                'ta-in' => 'ta', 'ta' => 'ta',
+                'te-in' => 'te', 'te' => 'te',
+                'kn-in' => 'kn', 'kn' => 'kn',
+                'ml-in' => 'ml', 'ml' => 'ml',
+                'bn-in' => 'bn', 'bn' => 'bn',
+                'as-in' => 'as', 'as' => 'as',
+                'pa-in' => 'pa', 'pa' => 'pa',
+                'or-in' => 'or', 'or' => 'or',
+                'si-lk' => 'si', 'si' => 'si',
+                'ur-pk' => 'ur', 'ur' => 'ur',
+                'ar-sa' => 'ar', 'ar' => 'ar',
+                'ja-jp' => 'ja', 'ja' => 'ja',
+                'ko-kr' => 'ko', 'ko' => 'ko',
+                'zh-cn' => 'zh-CN', 'zh' => 'zh-CN',
+                'th-th' => 'th', 'th' => 'th',
+                'ru-ru' => 'ru', 'ru' => 'ru',
+                'es-es' => 'es', 'es' => 'es',
+                'fr-fr' => 'fr', 'fr' => 'fr',
+                'de-de' => 'de', 'de' => 'de',
+                'pt-br' => 'pt', 'pt' => 'pt',
+                'it-it' => 'it', 'it' => 'it',
+                'id-id' => 'id', 'id' => 'id',
+                'tr-tr' => 'tr', 'tr' => 'tr',
+                'vi-vn' => 'vi', 'vi' => 'vi',
+                'en-in' => 'en-in', 'en-us' => 'en', 'en' => 'en-in',
+            ];
+            if (isset($map[$hint])) {
+                return $map[$hint];
+            }
+        }
+
+        if (preg_match('/[\x{0900}-\x{097F}]/u', $text)) {
+            if (preg_match('/(?:^|[^\p{L}\p{M}\p{N}_])(छ|छन्|छैन|तपाईं|मलाई|मेरो|नेपाली|गर्नुहोस्|दिनुहोस्)(?=$|[^\p{L}\p{M}\p{N}_])/u', $text)) {
+                return 'ne';
+            }
+            if (preg_match('/\x{0933}|(?:^|[^\p{L}\p{M}\p{N}_])(आहे|आहेत|नाही|तुम्ही|तुमचे|तुमच्या|माझ्या|मला|काय|कसे|कशी|सांगा|दाखवा|स्पर्धा|नोंदणी|आणि|साठी|आसा|म्हाका|कितें)(?=$|[^\p{L}\p{M}\p{N}_])/u', $text)) {
+                return 'mr';
+            }
+            return 'hi';
+        }
+        if (preg_match('/[\x{0980}-\x{09FF}]/u', $text)) {
+            return preg_match('/[\x{09F0}\x{09F1}]|অসমীয়া|নমস্কাৰ/u', $text) ? 'as' : 'bn';
+        }
+        if (preg_match('/[\x{0A80}-\x{0AFF}]/u', $text)) return 'gu';
+        if (preg_match('/[\x{0B80}-\x{0BFF}]/u', $text)) return 'ta';
+        if (preg_match('/[\x{0C00}-\x{0C7F}]/u', $text)) return 'te';
+        if (preg_match('/[\x{0C80}-\x{0CFF}]/u', $text)) return 'kn';
+        if (preg_match('/[\x{0D00}-\x{0D7F}]/u', $text)) return 'ml';
+        if (preg_match('/[\x{0A00}-\x{0A7F}]/u', $text)) return 'pa';
+        if (preg_match('/[\x{0B00}-\x{0B7F}]/u', $text)) return 'or';
+        if (preg_match('/[\x{0D80}-\x{0DFF}]/u', $text)) return 'si';
+        if (preg_match('/[\x{0600}-\x{06FF}]/u', $text)) {
+            return preg_match('/[\x{0679}\x{067E}\x{0686}\x{0688}\x{0691}\x{0698}\x{06BA}\x{06BE}\x{06C1}\x{06D2}]/u', $text) ? 'ur' : 'ar';
+        }
+        if (preg_match('/[\x{3040}-\x{30FF}]/u', $text)) return 'ja';
+        if (preg_match('/[\x{AC00}-\x{D7AF}]/u', $text)) return 'ko';
+        if (preg_match('/[\x{4E00}-\x{9FFF}]/u', $text)) return 'zh-CN';
+        if (preg_match('/[\x{0E00}-\x{0E7F}]/u', $text)) return 'th';
+        if (preg_match('/[\x{0400}-\x{04FF}]/u', $text)) return 'ru';
+
+        return 'en-in';
+    }
+
+    /**
+     * Fetch clean native regional speech from Google Translate TTS across UTF-8 sentence chunks.
+     *
+     * @return array{ok: bool, audio_base64?: string, mime?: string, provider?: string}
+     */
+    private function synthesizeGoogleRegionalTts(string $text, string $tl): array
+    {
+        if (! function_exists('curl_init')) {
             return ['ok' => false];
         }
 
-        $url     = $this->aiBaseUrl . '/audio/speech';
-        $payload = [
-            'model'           => 'tts-1',
-            'voice'           => 'nova',
-            'input'           => $clean,
-            'speed'           => 0.96,
-            'response_format' => 'mp3',
-        ];
+        // Map closely related unsupported Google TTS codes cleanly so audio never fails silently
+        $effectiveTl = match ($tl) {
+            'as'    => 'bn',
+            'or'    => 'hi',
+            default => $tl,
+        };
 
-        $ch = curl_init($url);
-        curl_setopt_array($ch, [
-            CURLOPT_POST           => true,
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 20,
-            CURLOPT_HTTPHEADER     => [
-                'Content-Type: application/json',
-                'Authorization: Bearer ' . $this->openaiKey,
-            ],
-            CURLOPT_POSTFIELDS     => json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-        ]);
-        $raw    = curl_exec($ch);
-        $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
+        $chunks  = $this->splitTtsTextChunks($text, 175);
+        $mp3Data = '';
 
-        if ($status >= 200 && $status < 300 && is_string($raw) && strlen($raw) > 256) {
+        if (count($chunks) > 1 && function_exists('curl_multi_init')) {
+            $mh      = curl_multi_init();
+            $handles = [];
+            foreach ($chunks as $idx => $chunk) {
+                $url = 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl='
+                    . rawurlencode($effectiveTl)
+                    . '&q=' . rawurlencode($chunk);
+                $ch = curl_init($url);
+                curl_setopt_array($ch, [
+                    CURLOPT_RETURNTRANSFER => true,
+                    CURLOPT_FOLLOWLOCATION => true,
+                    CURLOPT_CONNECTTIMEOUT => 3,
+                    CURLOPT_TIMEOUT        => 6,
+                    CURLOPT_IPRESOLVE      => CURL_IPRESOLVE_V4,
+                    CURLOPT_USERAGENT      => 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36',
+                ]);
+                curl_multi_add_handle($mh, $ch);
+                $handles[$idx] = $ch;
+            }
+
+            $running = null;
+            do {
+                curl_multi_exec($mh, $running);
+                if ($running > 0) {
+                    curl_multi_select($mh, 0.05);
+                }
+            } while ($running > 0);
+
+            foreach ($chunks as $idx => $_) {
+                $ch     = $handles[$idx];
+                $raw    = curl_multi_getcontent($ch);
+                $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                curl_multi_remove_handle($mh, $ch);
+                curl_close($ch);
+                if ($status >= 200 && $status < 300 && is_string($raw) && strlen($raw) > 256) {
+                    $mp3Data .= $raw;
+                } else {
+                    curl_multi_close($mh);
+                    return ['ok' => false];
+                }
+            }
+            curl_multi_close($mh);
+        } else {
+            foreach ($chunks as $chunk) {
+                $url = 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl='
+                    . rawurlencode($effectiveTl)
+                    . '&q=' . rawurlencode($chunk);
+
+                $ch = curl_init($url);
+                curl_setopt_array($ch, [
+                    CURLOPT_RETURNTRANSFER => true,
+                    CURLOPT_FOLLOWLOCATION => true,
+                    CURLOPT_CONNECTTIMEOUT => 3,
+                    CURLOPT_TIMEOUT        => 6,
+                    CURLOPT_IPRESOLVE      => CURL_IPRESOLVE_V4,
+                    CURLOPT_USERAGENT      => 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36',
+                ]);
+                $raw    = curl_exec($ch);
+                $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                curl_close($ch);
+
+                if ($status >= 200 && $status < 300 && is_string($raw) && strlen($raw) > 256) {
+                    $mp3Data .= $raw;
+                } else {
+                    return ['ok' => false];
+                }
+            }
+        }
+
+        if (strlen($mp3Data) > 256) {
             return [
                 'ok'           => true,
-                'audio_base64' => base64_encode($raw),
+                'audio_base64' => base64_encode($mp3Data),
                 'mime'         => 'audio/mpeg',
+                'provider'     => 'google_regional_tts',
             ];
         }
 
         return ['ok' => false];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function splitTtsTextChunks(string $text, int $maxChars = 175): array
+    {
+        $clean = trim((string) preg_replace('/\s+/u', ' ', $text));
+        if ($clean === '') {
+            return [];
+        }
+        if (mb_strlen($clean) <= $maxChars) {
+            return [$clean];
+        }
+
+        $parts  = preg_split('/(?<=[।.!?؟。！？])\s+/u', $clean) ?: [$clean];
+        $chunks = [];
+        $buf    = '';
+
+        foreach ($parts as $part) {
+            $part = trim($part);
+            if ($part === '') {
+                continue;
+            }
+            if (mb_strlen($buf . ' ' . $part) <= $maxChars) {
+                $buf = trim($buf . ' ' . $part);
+                continue;
+            }
+            if ($buf !== '') {
+                $chunks[] = $buf;
+                $buf      = '';
+            }
+            if (mb_strlen($part) <= $maxChars) {
+                $buf = $part;
+            } else {
+                $words = preg_split('/\s+/u', $part) ?: [];
+                $wBuf  = '';
+                foreach ($words as $w) {
+                    if (mb_strlen($wBuf . ' ' . $w) <= $maxChars) {
+                        $wBuf = trim($wBuf . ' ' . $w);
+                    } else {
+                        if ($wBuf !== '') {
+                            $chunks[] = $wBuf;
+                        }
+                        $wBuf = mb_strlen($w) > $maxChars ? mb_substr($w, 0, $maxChars) : $w;
+                    }
+                }
+                $buf = $wBuf;
+            }
+        }
+        if ($buf !== '') {
+            $chunks[] = $buf;
+        }
+
+        return $chunks;
     }
 
     private function pcm16ToWavBase64(string $pcmBase64, int $sampleRate = 24000): string

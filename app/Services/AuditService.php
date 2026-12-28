@@ -59,10 +59,11 @@ class AuditService
         string $changeType,
         ?float $previousMarks,
         ?float $updatedMarks,
-        string $reason
+        string $reason,
+        ?int $overrideUserId = null
     ): void {
         $request = service('request');
-        $userId  = (int) session()->get('auth_user_id');
+        $userId  = $overrideUserId ?: ((int) session()->get('auth_user_id'));
 
         $this->db->table('result_change_logs')->insert([
             'event_id'       => $eventId,
@@ -70,7 +71,7 @@ class AuditService
             'submission_id'  => $submissionId,
             'assignment_id'  => $assignmentId,
             'criterion_id'   => $criterionId,
-            'changed_by'     => $userId,
+            'changed_by'     => $userId > 0 ? $userId : null,
             'change_type'    => $changeType,
             'previous_marks' => $previousMarks,
             'updated_marks'  => $updatedMarks,

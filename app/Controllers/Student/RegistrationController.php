@@ -74,6 +74,14 @@ class RegistrationController extends BaseController
             return redirect()->back()->with('error', 'Registration is currently closed for this event.');
         }
 
+        if (! empty($event['registration_deadline']) && time() > strtotime((string) $event['registration_deadline'])) {
+            return redirect()->back()->with('error', 'Registration deadline (' . format_ist($event['registration_deadline'], 'd M Y, h:i A') . ') has passed.');
+        }
+
+        if (! empty($event['registration_start']) && $event['status'] === 'upcoming' && time() < strtotime((string) $event['registration_start'])) {
+            return redirect()->back()->with('error', 'Registration opens on ' . format_ist($event['registration_start'], 'd M Y, h:i A') . '.');
+        }
+
         $dup = $this->registrationModel->findStudentActiveRegistration($eventId, $userId);
         if ($dup) {
             return redirect()->back()->with('error', 'You are already registered for this event (Code: ' . $dup['registration_code'] . ').');

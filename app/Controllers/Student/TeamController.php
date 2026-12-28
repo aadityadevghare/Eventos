@@ -117,13 +117,17 @@ class TeamController extends BaseController
             return redirect()->back()->with('error', 'Please upload a valid College ID Card image or PDF.');
         }
 
-        $up = (new FileUploadService($this->db))->storePrivate($file, 'kyc', ['png', 'jpg', 'jpeg', 'webp', 'pdf'], 5120, $userId);
+        $uploadSvc = new FileUploadService($this->db);
+        $up        = $uploadSvc->storePrivate($file, 'kyc', ['png', 'jpg', 'jpeg', 'webp', 'pdf'], 5120, $userId);
         if (! $up['ok']) {
             return redirect()->back()->with('error', $up['error']);
         }
 
         $now      = date('Y-m-d H:i:s');
         $existing = $this->kycDocumentModel->findByRegistration($registrationId);
+        if ($existing && ! empty($existing['file_path']) && $existing['file_path'] !== $up['relative_path']) {
+            $uploadSvc->deletePrivate((string) $existing['file_path']);
+        }
         $payload  = [
             'registration_id'     => $registrationId,
             'user_id'             => $userId,

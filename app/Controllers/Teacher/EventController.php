@@ -111,6 +111,24 @@ class EventController extends BaseController
         $roundCount      = (int) $this->request->getPost('total_rounds');
         $startDate       = date('Y-m-d H:i:s', strtotime((string) $this->request->getPost('start_date')));
         $endDate         = date('Y-m-d H:i:s', strtotime((string) $this->request->getPost('end_date')));
+        $regStart        = date('Y-m-d H:i:s', strtotime((string) $this->request->getPost('registration_start')));
+        $regDeadline     = date('Y-m-d H:i:s', strtotime((string) $this->request->getPost('registration_deadline')));
+        $minTeamSize     = max(1, (int) ($this->request->getPost('min_team_size') ?: 1));
+        $maxTeamSize     = (int) $this->request->getPost('max_team_size');
+        $regFee          = (float) ($this->request->getPost('registration_fee') ?: 0);
+
+        if (strtotime($endDate) < strtotime($startDate)) {
+            return redirect()->back()->withInput()->with('error', 'Event end date cannot be earlier than start date.');
+        }
+        if (strtotime($regDeadline) < strtotime($regStart)) {
+            return redirect()->back()->withInput()->with('error', 'Registration deadline cannot be earlier than registration start.');
+        }
+        if ($minTeamSize > $maxTeamSize) {
+            return redirect()->back()->withInput()->with('error', 'Minimum team size cannot exceed maximum team size.');
+        }
+        if ($regFee < 0) {
+            return redirect()->back()->withInput()->with('error', 'Registration fee cannot be negative.');
+        }
         $isSuperAdmin    = has_role('super_admin');
         $requestedStatus = (string) ($this->request->getPost('status') ?: 'registration_open');
         $allowedStatuses = ['draft', 'upcoming', 'registration_open', 'registration_closed', 'ongoing', 'evaluation', 'results_published', 'completed', 'cancelled'];
@@ -134,13 +152,13 @@ class EventController extends BaseController
             'online_meeting_url'    => trim((string) $this->request->getPost('online_meeting_url')) ?: null,
             'start_date'            => $startDate,
             'end_date'              => $endDate,
-            'registration_start'    => date('Y-m-d H:i:s', strtotime((string) $this->request->getPost('registration_start'))),
-            'registration_deadline' => date('Y-m-d H:i:s', strtotime((string) $this->request->getPost('registration_deadline'))),
+            'registration_start'    => $regStart,
+            'registration_deadline' => $regDeadline,
             'max_participants'      => (int) $this->request->getPost('max_participants'),
             'is_team_event'         => $this->request->getPost('is_team_event') ? 1 : 0,
-            'min_team_size'         => max(1, (int) ($this->request->getPost('min_team_size') ?: 1)),
-            'max_team_size'         => (int) $this->request->getPost('max_team_size'),
-            'registration_fee'      => (float) ($this->request->getPost('registration_fee') ?: 0),
+            'min_team_size'         => $minTeamSize,
+            'max_team_size'         => $maxTeamSize,
+            'registration_fee'      => $regFee,
             'total_rounds'          => $roundCount,
             'status'                => $isSuperAdmin ? $requestedStatus : 'draft',
             'approval_status'       => $isSuperAdmin ? 'approved' : 'pending_approval',
@@ -230,8 +248,12 @@ class EventController extends BaseController
         $bannerPath = $event['banner_path'];
         $bannerFile = $this->request->getFile('banner');
         if ($bannerFile && $bannerFile->isValid() && ! $bannerFile->hasMoved()) {
-            $up = (new FileUploadService($this->db))->storePublic($bannerFile, 'banners', ['png', 'jpg', 'jpeg', 'webp'], 4096);
+            $uploadSvc = new FileUploadService($this->db);
+            $up        = $uploadSvc->storePublic($bannerFile, 'banners', ['png', 'jpg', 'jpeg', 'webp'], 4096);
             if ($up['ok']) {
+                if (! empty($event['banner_path']) && $event['banner_path'] !== $up['relative_path']) {
+                    $uploadSvc->deletePublic($event['banner_path']);
+                }
                 $bannerPath = $up['relative_path'];
             }
         }
@@ -240,6 +262,27 @@ class EventController extends BaseController
         $isSuperAdmin    = has_role('super_admin');
         $postedStatus    = (string) ($this->request->getPost('status') ?: ($event['status'] ?? 'draft'));
         $currentApproval = (string) ($event['approval_status'] ?? 'approved');
+
+        $startDate   = date('Y-m-d H:i:s', strtotime((string) $this->request->getPost('start_date')));
+        $endDate     = date('Y-m-d H:i:s', strtotime((string) $this->request->getPost('end_date')));
+        $regStart    = date('Y-m-d H:i:s', strtotime((string) $this->request->getPost('registration_start')));
+        $regDeadline = date('Y-m-d H:i:s', strtotime((string) $this->request->getPost('registration_deadline')));
+        $minTeamSize = max(1, (int) ($this->request->getPost('min_team_size') ?: 1));
+        $maxTeamSize = (int) $this->request->getPost('max_team_size');
+        $regFee      = (float) ($this->request->getPost('registration_fee') ?: 0);
+
+        if (strtotime($endDate) < strtotime($startDate)) {
+            return redirect()->back()->withInput()->with('error', 'Event end date cannot be earlier than start date.');
+        }
+        if (strtotime($regDeadline) < strtotime($regStart)) {
+            return redirect()->back()->withInput()->with('error', 'Registration deadline cannot be earlier than registration start.');
+        }
+        if ($minTeamSize > $maxTeamSize || $maxTeamSize <= 0) {
+            return redirect()->back()->withInput()->with('error', 'Team sizes must be valid positive integers with min <= max.');
+        }
+        if ($regFee < 0) {
+            return redirect()->back()->withInput()->with('error', 'Registration fee cannot be negative.');
+        }
 
         $updatePayload = [
             'college_id'            => (int) $this->request->getPost('college_id'),
@@ -253,15 +296,15 @@ class EventController extends BaseController
             'organizing_department' => trim((string) $this->request->getPost('organizing_department')),
             'venue'                 => trim((string) $this->request->getPost('venue')),
             'online_meeting_url'    => trim((string) $this->request->getPost('online_meeting_url')) ?: null,
-            'start_date'            => date('Y-m-d H:i:s', strtotime((string) $this->request->getPost('start_date'))),
-            'end_date'              => date('Y-m-d H:i:s', strtotime((string) $this->request->getPost('end_date'))),
-            'registration_start'    => date('Y-m-d H:i:s', strtotime((string) $this->request->getPost('registration_start'))),
-            'registration_deadline' => date('Y-m-d H:i:s', strtotime((string) $this->request->getPost('registration_deadline'))),
-            'max_participants'      => (int) $this->request->getPost('max_participants'),
+            'start_date'            => $startDate,
+            'end_date'              => $endDate,
+            'registration_start'    => $regStart,
+            'registration_deadline' => $regDeadline,
+            'max_participants'      => max(1, (int) $this->request->getPost('max_participants')),
             'is_team_event'         => $this->request->getPost('is_team_event') ? 1 : 0,
-            'min_team_size'         => max(1, (int) ($this->request->getPost('min_team_size') ?: 1)),
-            'max_team_size'         => (int) $this->request->getPost('max_team_size'),
-            'registration_fee'      => (float) ($this->request->getPost('registration_fee') ?: 0),
+            'min_team_size'         => $minTeamSize,
+            'max_team_size'         => $maxTeamSize,
+            'registration_fee'      => $regFee,
             'requested_status'      => $postedStatus,
             'updated_at'            => $now,
         ];
@@ -351,7 +394,11 @@ class EventController extends BaseController
         if (! has_permission('events.delete')) {
             return redirect()->back()->with('error', 'Unauthorized.');
         }
-        $this->eventModel->update($id, ['deleted_at' => date('Y-m-d H:i:s'), 'is_active' => 0]);
+        $event = $this->eventModel->findActive($id);
+        if ($event && ! empty($event['banner_path'])) {
+            (new FileUploadService($this->db))->deletePublic((string) $event['banner_path']);
+        }
+        $this->eventModel->update($id, ['deleted_at' => date('Y-m-d H:i:s'), 'is_active' => 0, 'banner_path' => null]);
         $this->audit->log('event.delete', 'events', "Archived/deleted event ID {$id}", 'events', $id);
         return redirect()->to(base_url('teacher/events'))->with('success', 'Event deleted.');
     }

@@ -99,11 +99,23 @@ class TeamModel extends Model
 
     public function removeMemberAndCancelRegistration(int $teamId, int $memberUserId, string $now): void
     {
+        $this->db->transStart();
         $this->db->table('team_members')->where(['team_id' => $teamId, 'user_id' => $memberUserId])->delete();
+        $regIds = array_column(
+            $this->db->table('registrations')->select('id')->where(['team_id' => $teamId, 'user_id' => $memberUserId])->get()->getResultArray(),
+            'id'
+        );
         $this->db->table('registrations')->where(['team_id' => $teamId, 'user_id' => $memberUserId])->update([
             'team_id'         => null,
             'approval_status' => 'cancelled',
             'updated_at'      => $now,
         ]);
+        if ($regIds !== []) {
+            $this->db->table('event_passes')->whereIn('registration_id', $regIds)->update([
+                'status'     => 'cancelled',
+                'updated_at' => $now,
+            ]);
+        }
+        $this->db->transComplete();
     }
 }

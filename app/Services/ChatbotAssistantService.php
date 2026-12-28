@@ -86,9 +86,33 @@ class ChatbotAssistantService
         $recentTurns  = $this->messages->getRecentContextTurns((int) $thread['id'], 4);
         $historyMsgs  = $this->context->formatHistoryMessages($recentTurns);
 
+        $stickyLang = null;
+        if ($recentTurns !== []) {
+            for ($i = count($recentTurns) - 1; $i >= 0; $i--) {
+                $mJson = json_decode((string) ($recentTurns[$i]['meta_json'] ?? ''), true);
+                if (is_array($mJson) && ! empty($mJson['explicit']) && ! empty($mJson['lang'])) {
+                    $stickyLang = $this->resolveTargetLanguage('', (string) $mJson['lang']);
+                    break;
+                }
+            }
+        }
+
+        if ($stickyLang !== null && ($stickyLang['code'] ?? 'en') !== 'en' && empty($targetLang['explicit'])) {
+            $curCode = (string) ($targetLang['code'] ?? 'en');
+            if ($curCode === 'en') {
+                $targetLang = $stickyLang;
+            } elseif ($curCode === 'hi_latn' && ! preg_match('/[\x{0900}-\x{0D7F}]/u', $msg)) {
+                // Prevent a single ambiguous Hinglish/English overlap token (e.g. "koi", "bas") from breaking an explicit regional thread lock
+                preg_match_all('/\b(kya|tum|aap|kaise|kyu|kyon|bhai|yaar|aaj|kab|kaun|kitna|kahan|mujhe|batao|dikhao|samjhao|chahiye|nahi|haan|namaste|accha|theek|karo|sakte|hoon|raha|rahi|bolo)\b/i', $msg, $hingMatches);
+                if (count($hingMatches[0] ?? []) < 2) {
+                    $targetLang = $stickyLang;
+                }
+            }
+        }
+
         // Fast, clean conversational path for pure greetings/pleasantries so stale thread history
         // or complex planner instructions never trigger false permission refusals.
-        if ($this->isSimpleGreeting($msg)) {
+        if ($this->isSimpleGreeting($msg) && empty($targetLang['explicit'])) {
             return $this->handleGreetingTurn($msg, $actor, $thread, $targetLang, $userId, $sessionToken, $role);
         }
 
@@ -690,6 +714,9 @@ class ChatbotAssistantService
             'image_url'     => $imageUrl,
             'images'        => $images,
             'data_grounded' => in_array($mode, ['database', 'hybrid', 'report'], true),
+            'lang'          => $targetLang['code'] ?? 'en',
+            'explicit_lang' => ! empty($targetLang['explicit']),
+            'speech_locale' => $this->resolveSpeechLocaleForCode((string) ($targetLang['code'] ?? 'en')),
         ];
     }
 
@@ -878,6 +905,27 @@ PROMPT;
                     'rule'  => 'LOCKED OUTPUT LANGUAGE: English (Latin script only). Reply strictly in natural English regardless of brevity or casual phrasing. NEVER output Hindi, Marathi, or Devanagari.',
                 ];
             }
+            if ($hint === 'hi_latn') {
+                return [
+                    'code'  => 'hi_latn',
+                    'label' => 'Hinglish',
+                    'rule'  => 'MIRROR LANGUAGE STRICTLY: Hinglish (natural conversational Hindi+English written in Roman/English letters only). Example tone: "Haan bilkul! Maine aapki help kar di hai...". Reply warmly in Hinglish using English alphabet ONLY — NEVER switch to Devanagari, Gujarati, or Marathi script and NEVER mix Gujarati words.',
+                ];
+            }
+            if ($hint === 'mr_latn') {
+                return [
+                    'code'  => 'mr_latn',
+                    'label' => 'Romanized Marathi',
+                    'rule'  => 'MIRROR LANGUAGE STRICTLY: Conversational Marathi written in Latin/English letters. Reply in natural friendly Romanized Marathi matching the user.',
+                ];
+            }
+            if ($hint === 'gu_latn') {
+                return [
+                    'code'  => 'gu_latn',
+                    'label' => 'Romanized Gujarati',
+                    'rule'  => 'MIRROR LANGUAGE STRICTLY: Conversational Gujarati written in Latin/English letters matching the user. NEVER mix Hindi or Hinglish words.',
+                ];
+            }
             if (str_starts_with($hint, 'hi')) {
                 return [
                     'code'  => 'hi',
@@ -897,16 +945,29 @@ PROMPT;
                 'ta' => ['Tamil', 'தமிழ்'],
                 'te' => ['Telugu', 'తెలుగు'],
                 'bn' => ['Bengali', 'বাংলা'],
+                'as' => ['Assamese', 'অসমীয়া'],
                 'gu' => ['Gujarati', 'ગુજરાતી'],
                 'kn' => ['Kannada', 'ಕನ್ನಡ'],
                 'ml' => ['Malayalam', 'മലയാളം'],
                 'pa' => ['Punjabi', 'ਪੰਜਾਬੀ'],
+                'or' => ['Odia', 'ଓଡ଼ିଆ'],
+                'ne' => ['Nepali', 'नेपाली'],
+                'si' => ['Sinhala', 'සිංහල'],
                 'ur' => ['Urdu', 'اردو'],
                 'es' => ['Spanish', 'Español'],
                 'fr' => ['French', 'Français'],
                 'de' => ['German', 'Deutsch'],
+                'pt' => ['Portuguese', 'Português'],
+                'it' => ['Italian', 'Italiano'],
+                'id' => ['Indonesian', 'Bahasa Indonesia'],
+                'tr' => ['Turkish', 'Türkçe'],
+                'vi' => ['Vietnamese', 'Tiếng Việt'],
                 'ar' => ['Arabic', 'العربية'],
                 'ja' => ['Japanese', '日本語'],
+                'ko' => ['Korean', '한국어'],
+                'zh' => ['Chinese', '中文'],
+                'th' => ['Thai', 'ภาษาไทย'],
+                'ru' => ['Russian', 'Русский'],
             ];
             $prefix = substr($hint, 0, 2);
             if (isset($langNames[$prefix])) {
@@ -919,41 +980,87 @@ PROMPT;
             }
         }
 
-        // Inline explicit language instruction even when automatic
+        // Inline explicit language instruction even when automatic (supports phonetic spellings & conversational commands)
         $inlineRequests = [
-            'hi_latn' => ['Hinglish', 'MIRROR LANGUAGE STRICTLY: Hinglish (Hindi+English mixed in Roman/Latin script only — NEVER output Devanagari).', '/\b(in\s+hinglish|hinglish\s+me(?:in)?|reply\s+in\s+hinglish)\b/iu'],
-            'hi'      => ['Hindi', 'LOCKED OUTPUT LANGUAGE: Hindi (हिन्दी, Devanagari script only).', '/\b(in\s+hindi|hindi\s+me(?:in)?|speak\s+hindi|reply\s+in\s+hindi)\b|हिन्दी\s*में|हिंदी\s*में/iu'],
-            'mr'      => ['Marathi', 'LOCKED OUTPUT LANGUAGE: Marathi (मराठी, Devanagari script only).', '/\b(in\s+marathi|marathi\s+madhe|marathi\s+me)\b|मराठीत|मराठी\s*मध्ये/iu'],
-            'kok'     => ['Konkani', 'LOCKED OUTPUT LANGUAGE: Konkani. Reply in natural conversational Konkani.', '/\b(in\s+konkani|konkanit|konkani\s+madhe)\b|कोंकणीत|कोंकणी/iu'],
-            'gu'      => ['Gujarati', 'LOCKED OUTPUT LANGUAGE: Gujarati (ગુજરાતી script).', '/\b(in\s+gujarati|gujarati\s+ma)\b|ગુજરાતીમાં/iu'],
-            'ta'      => ['Tamil', 'LOCKED OUTPUT LANGUAGE: Tamil (தமிழ் script).', '/\b(in\s+tamil)\b|தமிழில்/iu'],
-            'te'      => ['Telugu', 'LOCKED OUTPUT LANGUAGE: Telugu (తెలుగు script).', '/\b(in\s+telugu)\b|తెలుగులో/iu'],
-            'bn'      => ['Bengali', 'LOCKED OUTPUT LANGUAGE: Bengali (বাংলা script).', '/\b(in\s+bengali|in\s+bangla)\b|বাংলায়/iu'],
-            'kn'      => ['Kannada', 'LOCKED OUTPUT LANGUAGE: Kannada (ಕನ್ನಡ script).', '/\b(in\s+kannada)\b|ಕನ್ನಡದಲ್ಲಿ/iu'],
-            'ml'      => ['Malayalam', 'LOCKED OUTPUT LANGUAGE: Malayalam (മലയാളം script).', '/\b(in\s+malayalam)\b|മലയാളത്തിൽ/iu'],
-            'pa'      => ['Punjabi', 'LOCKED OUTPUT LANGUAGE: Punjabi (ਪੰਜਾਬੀ script).', '/\b(in\s+punjabi)\b|ਪੰਜਾਬੀ\s*ਵਿੱਚ/iu'],
-            'or'      => ['Odia', 'LOCKED OUTPUT LANGUAGE: Odia (ଓଡ଼ିଆ script).', '/\b(in\s+odia|in\s+oriya)\b/iu'],
-            'ur'      => ['Urdu', 'LOCKED OUTPUT LANGUAGE: Urdu (اردو script).', '/\b(in\s+urdu)\b/i'],
-            'en'      => ['English', 'LOCKED OUTPUT LANGUAGE: English (Latin script only).', '/\b(in\s+english|reply\s+in\s+english)\b/iu'],
-            'es'      => ['Spanish', 'LOCKED OUTPUT LANGUAGE: Spanish.', '/\b(in\s+spanish|en\s+espa[ñn]ol)\b/iu'],
-            'fr'      => ['French', 'LOCKED OUTPUT LANGUAGE: French.', '/\b(in\s+french|en\s+fran[çc]ais)\b/iu'],
-            'de'      => ['German', 'LOCKED OUTPUT LANGUAGE: German.', '/\b(in\s+german|auf\s+deutsch)\b/iu'],
-            'ar'      => ['Arabic', 'LOCKED OUTPUT LANGUAGE: Arabic.', '/\b(in\s+arabic)\b/i'],
-            'ja'      => ['Japanese', 'LOCKED OUTPUT LANGUAGE: Japanese.', '/\b(in\s+japanese)\b/i'],
+            'hi_latn' => ['Hinglish', 'MIRROR LANGUAGE STRICTLY: Hinglish (warm, polite, sweet Hindi+English mixed in Roman/Latin script ONLY — NEVER output Devanagari, Gujarati, Marathi, or other regional scripts).', '/\b(?:(?:in|speak|talk|reply|answer|chat|write)\s+(?:in\s+)?(?:hinglish|hineglish|hinglsih|hingilsh|hindlish)|(?:hinglish|hineglish|hinglsih|hingilsh|hindlish)\s+(?:mai|me(?:in)?|bol\w*|baat))\b|\b(?:hinglish|hineglish|hinglsih|hingilsh|hindlish)\b/iu'],
+            'hi'      => ['Hindi', 'LOCKED OUTPUT LANGUAGE: Hindi (हिन्दी, Devanagari script only). Reply 100% in natural Hindi.', '/\b(?:(?:in|speak|talk|reply|answer|chat|write)\s+(?:in\s+)?hindi|hindi\s+(?:me(?:in)?|ma|bol\w*|baat))\b|हिन्दी\s*में|हिंदी\s*में/iu'],
+            'mr'      => ['Marathi', 'LOCKED OUTPUT LANGUAGE: Marathi (मराठी, Devanagari script only). Reply 100% in natural Marathi.', '/\b(?:(?:in|speak|talk|reply|answer|chat|write)\s+(?:in\s+)?marath?i|marath?i\s+(?:madhe|me(?:in)?|bol\w*|baat))\b|मराठीत|मराठी\s*मध्ये/iu'],
+            'kok'     => ['Konkani', 'LOCKED OUTPUT LANGUAGE: Konkani (कोंकणी). Reply 100% in natural conversational Konkani.', '/\b(?:(?:in|speak|talk|reply|answer|chat|write)\s+(?:in\s+)?konk(?:a)?ni|konk(?:a)?nit|konk(?:a)?ni\s+(?:madhe|me))\b|कोंकणीत|कोंकणी/iu'],
+            'ne'      => ['Nepali', 'LOCKED OUTPUT LANGUAGE: Nepali (नेपाली, Devanagari script). Reply 100% in natural Nepali.', '/\b(?:(?:in|speak|talk|reply|answer|chat|write)\s+(?:in\s+)?nepali|nepali\s+(?:ma|me))\b|नेपालीमा/iu'],
+            'gu'      => ['Gujarati', 'LOCKED OUTPUT LANGUAGE: Gujarati (ગુજરાતી script only). Write 100% in pure natural Gujarati (ગુજરાતી) — NEVER mix Hindi, Hinglish, Marathi, or English.', '/\b(?:(?:in|speak|talk|reply|answer|chat|write)\s+(?:in\s+)?guj(?:a)?rati|guj(?:a)?rati\s+(?:ma|me(?:in)?|bol\w*|baat|vaato))\b|ગુજરાતીમાં/iu'],
+            'ta'      => ['Tamil', 'LOCKED OUTPUT LANGUAGE: Tamil (தமிழ் script only). Write 100% in natural Tamil — NEVER reply in English.', '/\b(?:(?:in|speak|talk|reply|answer|chat|write)\s+(?:in\s+)?tamil|tamil\s+(?:me|il|pesu\w*|baat))\b|தமிழில்/iu'],
+            'te'      => ['Telugu', 'LOCKED OUTPUT LANGUAGE: Telugu (తెలుగు script only). Write 100% in natural Telugu — NEVER reply in English.', '/\b(?:(?:in|speak|talk|reply|answer|chat|write)\s+(?:in\s+)?tel(?:u)?gu|tel(?:u)?gu\s+(?:lo|me|baat))\b|తెలుగులో/iu'],
+            'bn'      => ['Bengali', 'LOCKED OUTPUT LANGUAGE: Bengali (বাংলা script only). Write 100% in natural Bengali — NEVER reply in English.', '/\b(?:(?:in|speak|talk|reply|answer|chat|write)\s+(?:in\s+)?(?:bengali|bangla)|(?:bengali|bangla)\s+(?:te|me|baat))\b|বাংলায়/iu'],
+            'as'      => ['Assamese', 'LOCKED OUTPUT LANGUAGE: Assamese (অসমীয়া script only). Write 100% in natural Assamese — NEVER reply in English.', '/\b(?:(?:in|speak|talk|reply|answer|chat|write)\s+(?:in\s+)?(?:assamese|axomiya))\b|অসমীয়াত/iu'],
+            'kn'      => ['Kannada', 'LOCKED OUTPUT LANGUAGE: Kannada (ಕನ್ನಡ script only). Write 100% in natural Kannada — NEVER reply in English.', '/\b(?:(?:in|speak|talk|reply|answer|chat|write)\s+(?:in\s+)?kan(?:n)?ad(?:a)?|kan(?:n)?ad(?:a)?\s+(?:me|dalli|baat))\b|ಕನ್ನಡದಲ್ಲಿ/iu'],
+            'ml'      => ['Malayalam', 'LOCKED OUTPUT LANGUAGE: Malayalam (മലയാളം script only). Write 100% in natural Malayalam — NEVER reply in English.', '/\b(?:(?:in|speak|talk|reply|answer|chat|write)\s+(?:in\s+)?mal(?:a)?yalam|mal(?:a)?yalam\s+(?:me|il|baat))\b|മലയാളത്തിൽ/iu'],
+            'pa'      => ['Punjabi', 'LOCKED OUTPUT LANGUAGE: Punjabi (ਪੰਜਾਬੀ script only). Write 100% in natural Punjabi — NEVER reply in English.', '/\b(?:(?:in|speak|talk|reply|answer|chat|write)\s+(?:in\s+)?p[au]njabi|p[au]njabi\s+(?:vich|me|baat))\b|ਪੰਜਾਬੀ\s*ਵਿੱਚ/iu'],
+            'or'      => ['Odia', 'LOCKED OUTPUT LANGUAGE: Odia (ଓଡ଼ିଆ script only). Write 100% in natural Odia — NEVER reply in English.', '/\b(?:(?:in|speak|talk|reply|answer|chat|write)\s+(?:in\s+)?(?:odia|oriya))\b|ଓଡ଼ିଆରେ/iu'],
+            'si'      => ['Sinhala', 'LOCKED OUTPUT LANGUAGE: Sinhala (සිංහල script only). Write 100% in natural Sinhala.', '/\b(?:(?:in|speak|talk|reply|answer|chat|write)\s+(?:in\s+)?sinhala)\b/iu'],
+            'ur'      => ['Urdu', 'LOCKED OUTPUT LANGUAGE: Urdu (اردو script only). Write 100% in natural Urdu.', '/\b(?:(?:in|speak|talk|reply|answer|chat|write)\s+(?:in\s+)?urdu|urdu\s+me)\b/iu'],
+            'en'      => ['English', 'LOCKED OUTPUT LANGUAGE: English (Latin script only).', '/\b(?:(?:in|speak|talk|reply|answer|chat|write)\s+(?:in\s+)?english|english\s+me)\b/iu'],
+            'es'      => ['Spanish', 'LOCKED OUTPUT LANGUAGE: Spanish. Reply 100% in Spanish.', '/\b(?:(?:in|speak|talk|reply)\s+(?:in\s+)?spanish|en\s+espa[ñn]ol)\b/iu'],
+            'fr'      => ['French', 'LOCKED OUTPUT LANGUAGE: French. Reply 100% in French.', '/\b(?:(?:in|speak|talk|reply)\s+(?:in\s+)?french|en\s+fran[çc]ais)\b/iu'],
+            'de'      => ['German', 'LOCKED OUTPUT LANGUAGE: German. Reply 100% in German.', '/\b(?:(?:in|speak|talk|reply)\s+(?:in\s+)?german|auf\s+deutsch)\b/iu'],
+            'pt'      => ['Portuguese', 'LOCKED OUTPUT LANGUAGE: Portuguese. Reply 100% in Portuguese.', '/\b(?:(?:in|speak|talk|reply)\s+(?:in\s+)?portuguese|em\s+portugu[êe]s)\b/iu'],
+            'it'      => ['Italian', 'LOCKED OUTPUT LANGUAGE: Italian. Reply 100% in Italian.', '/\b(?:(?:in|speak|talk|reply)\s+(?:in\s+)?italian|in\s+italiano)\b/iu'],
+            'ar'      => ['Arabic', 'LOCKED OUTPUT LANGUAGE: Arabic. Reply 100% in Arabic.', '/\b(?:(?:in|speak|talk|reply)\s+(?:in\s+)?arabic)\b/iu'],
+            'ja'      => ['Japanese', 'LOCKED OUTPUT LANGUAGE: Japanese. Reply 100% in Japanese.', '/\b(?:(?:in|speak|talk|reply)\s+(?:in\s+)?japanese)\b/iu'],
+            'ko'      => ['Korean', 'LOCKED OUTPUT LANGUAGE: Korean (한국어). Reply 100% in Korean.', '/\b(?:(?:in|speak|talk|reply)\s+(?:in\s+)?korean)\b/iu'],
+            'zh'      => ['Chinese', 'LOCKED OUTPUT LANGUAGE: Chinese (中文). Reply 100% in Chinese.', '/\b(?:(?:in|speak|talk|reply)\s+(?:in\s+)?(?:chinese|mandarin))\b/iu'],
+            'ru'      => ['Russian', 'LOCKED OUTPUT LANGUAGE: Russian (Русский). Reply 100% in Russian.', '/\b(?:(?:in|speak|talk|reply)\s+(?:in\s+)?russian)\b/iu'],
+            'th'      => ['Thai', 'LOCKED OUTPUT LANGUAGE: Thai (ภาษาไทย). Reply 100% in Thai.', '/\b(?:(?:in|speak|talk|reply)\s+(?:in\s+)?thai)\b/iu'],
         ];
         foreach ($inlineRequests as $code => [$label, $rule, $pattern]) {
             if (preg_match($pattern, $msg)) {
-                return ['code' => $code, 'label' => $label, 'rule' => $rule];
+                return ['code' => $code, 'label' => $label, 'rule' => $rule, 'explicit' => true];
             }
         }
 
-        // Script detection (Konkani / Marathi / Hindi / South & North Indian / World scripts)
+        // Dynamic regional/world language & dialect capture (Maithili, Bhojpuri, Sanskrit, Sindhi, Kashmiri, Tulu, Dogri, Manipuri, Rajasthani, Haryanvi, Swahili, etc.)
+        $dynLang = $this->detectDynamicRequestedLanguage($msg);
+        if ($dynLang !== null) {
+            return $dynLang;
+        }
+
+        // Script detection (Konkani / Maithili / Bhojpuri / Sanskrit / Nepali / Marathi / Hindi / Assamese / South & North Indian / World scripts)
         if (preg_match('/[\x{0900}-\x{097F}]/u', $msg)) {
+            if (preg_match('/(?:^|[^\p{L}\p{M}\p{N}_])(अहाँ|केना|छी|मैथिली|कहू|बजाउ)(?=$|[^\p{L}\p{M}\p{N}_])/u', $msg)) {
+                return [
+                    'code'     => 'mai',
+                    'label'    => 'Maithili',
+                    'rule'     => 'LOCKED OUTPUT LANGUAGE: Maithili (मैथिली, Devanagari script). Reply 100% in natural Maithili.',
+                    'explicit' => true,
+                ];
+            }
+            if (preg_match('/(?:^|[^\p{L}\p{M}\p{N}_])(रउवा|बानी|कइसन|भोजपुरी|बतावा|हमार|का\s*हाल\s*बा)(?=$|[^\p{L}\p{M}\p{N}_])/u', $msg)) {
+                return [
+                    'code'     => 'bho',
+                    'label'    => 'Bhojpuri',
+                    'rule'     => 'LOCKED OUTPUT LANGUAGE: Bhojpuri (भोजपुरी, Devanagari script). Reply 100% in natural Bhojpuri.',
+                    'explicit' => true,
+                ];
+            }
+            if (preg_match('/(?:^|[^\p{L}\p{M}\p{N}_])(संस्कृत|भवान्|भवती|अस्ति|कथम्|वदतु)(?=$|[^\p{L}\p{M}\p{N}_])/u', $msg)) {
+                return [
+                    'code'     => 'sa',
+                    'label'    => 'Sanskrit',
+                    'rule'     => 'LOCKED OUTPUT LANGUAGE: Sanskrit (संस्कृतम्, Devanagari script). Reply 100% in natural Sanskrit.',
+                    'explicit' => true,
+                ];
+            }
             if (preg_match('/(आसा|म्हाका|तुमी|कितें|खंय|आयज|बरे|कोंकणी|आमी|तुका)/u', $msg)) {
                 return [
                     'code'  => 'kok',
                     'label' => 'Konkani',
                     'rule'  => 'LOCKED OUTPUT LANGUAGE: Konkani (कोंकणी, Devanagari script). Reply naturally in Konkani.',
+                ];
+            }
+            if (preg_match('/(?:^|[^\p{L}\p{M}\p{N}_])(छ|छन्|छैन|तपाईं|तपाईंको|मलाई|मेरो|कस्तो|नेपाली|गर्नुहोस्|दिनुहोस्|होइन|भएको|प्रतियोगिताको)(?=$|[^\p{L}\p{M}\p{N}_])/u', $msg)) {
+                return [
+                    'code'  => 'ne',
+                    'label' => 'Nepali',
+                    'rule'  => 'LOCKED OUTPUT LANGUAGE: Nepali (नेपाली, Devanagari script). Reply 100% in natural Nepali.',
                 ];
             }
             // Unicode-safe Marathi detection (PCRE \b fails on Devanagari combining marks)
@@ -970,24 +1077,48 @@ PROMPT;
             ];
         }
 
+        if (preg_match('/[\x{0980}-\x{09FF}]/u', $msg)) {
+            $isAssamese = (bool) preg_match('/[\x{09F0}\x{09F1}]|অসমীয়া|নমস্কাৰ|কেনেকুৱা|মোক|আপুনি|তথ্য\s+দিয়ক/u', $msg);
+            $label      = $isAssamese ? 'Assamese' : 'Bengali';
+            $code       = $isAssamese ? 'as' : 'bn';
+            return [
+                'code'  => $code,
+                'label' => $label,
+                'rule'  => "LOCKED OUTPUT LANGUAGE: {$label}. Reply in pure clean {$label} using its native script.",
+            ];
+        }
+
+        if (preg_match('/[\x{3040}-\x{30FF}]/u', $msg)) {
+            return [
+                'code'  => 'ja',
+                'label' => 'Japanese',
+                'rule'  => 'LOCKED OUTPUT LANGUAGE: Japanese (日本語). Reply naturally in clean Japanese.',
+            ];
+        }
+
         $scriptMap = [
             'ta' => ['Tamil', '/[\x{0B80}-\x{0BFF}]/u'],
             'te' => ['Telugu', '/[\x{0C00}-\x{0C7F}]/u'],
             'kn' => ['Kannada', '/[\x{0C80}-\x{0CFF}]/u'],
             'ml' => ['Malayalam', '/[\x{0D00}-\x{0D7F}]/u'],
-            'bn' => ['Bengali', '/[\x{0980}-\x{09FF}]/u'],
             'gu' => ['Gujarati', '/[\x{0A80}-\x{0AFF}]/u'],
             'pa' => ['Punjabi', '/[\x{0A00}-\x{0A7F}]/u'],
             'or' => ['Odia', '/[\x{0B00}-\x{0B7F}]/u'],
-            'ar' => ['Arabic/Urdu', '/[\x{0600}-\x{06FF}]/u'],
-            'ja' => ['Japanese', '/[\x{3040}-\x{30FF}\x{4E00}-\x{9FFF}]/u'],
+            'si' => ['Sinhala', '/[\x{0D80}-\x{0DFF}]/u'],
+            'ur' => ['Urdu', '/[\x{0600}-\x{06FF}]/u'],
+            'ko' => ['Korean', '/[\x{AC00}-\x{D7AF}]/u'],
+            'zh' => ['Chinese', '/[\x{4E00}-\x{9FFF}]/u'],
+            'th' => ['Thai', '/[\x{0E00}-\x{0E7F}]/u'],
+            'ru' => ['Russian', '/[\x{0400}-\x{04FF}]/u'],
         ];
         foreach ($scriptMap as $code => [$label, $pattern]) {
             if (preg_match($pattern, $msg)) {
+                $actualCode  = ($code === 'ur' && ! preg_match('/[\x{0679}\x{067E}\x{0686}\x{0688}\x{0691}\x{0698}\x{06BA}\x{06BE}\x{06C1}\x{06D2}]|سلام|کیسے|ہو|ہے/u', $msg)) ? 'ar' : $code;
+                $actualLabel = $actualCode === 'ar' ? 'Arabic' : $label;
                 return [
-                    'code'  => $code,
-                    'label' => $label,
-                    'rule'  => "LOCKED OUTPUT LANGUAGE: {$label}. Reply in pure clean {$label} using its native script.",
+                    'code'  => $actualCode,
+                    'label' => $actualLabel,
+                    'rule'  => "LOCKED OUTPUT LANGUAGE: {$actualLabel}. Reply in pure clean {$actualLabel} using its native script.",
                 ];
             }
         }
@@ -1007,11 +1138,11 @@ PROMPT;
                 'rule'  => 'MIRROR LANGUAGE STRICTLY: Conversational Marathi written in Latin/English letters. Reply in natural friendly Romanized Marathi matching the user.',
             ];
         }
-        if (preg_match('/\b(kem\s*cho|chhe|che|tame|tamne|kyare|batao\s+gujarati|su\s+chhe|kevi\s+rite|majama)\b/i', $msg)) {
+        if (preg_match('/\b(kem\s*cho|chhe|tame|tamne|kyare|batao\s+gujarati|su\s+chhe|kevi\s+rite|majama|gujarati\s+ma|gujrati\s+ma|nathi|karvu|aavjo)\b/i', $msg)) {
             return [
                 'code'  => 'gu_latn',
                 'label' => 'Romanized Gujarati',
-                'rule'  => 'MIRROR LANGUAGE STRICTLY: Conversational Gujarati written in Latin/English letters matching the user.',
+                'rule'  => 'MIRROR LANGUAGE STRICTLY: Conversational Gujarati written in Latin/English letters matching the user. NEVER mix Hindi or Hinglish words.',
             ];
         }
         if (preg_match('/\b(vanakkam|eppo|enna|eppadi|sollunga|irukku|kattunga|nanri)\b/i', $msg)) {
@@ -1056,11 +1187,11 @@ PROMPT;
                 'rule'  => 'MIRROR LANGUAGE STRICTLY: Conversational Bengali written in Latin/English letters matching the user.',
             ];
         }
-        if (preg_match('/\b(kya|kyatum|tum|tumhe|tumhara|tumhari|aap|aapko|aapka|aapki|aapke|kaise|kaisa|kaisi|kyu|kyon|bhai|yaar|aaj|kal|abhi|kab|kaun|kitna|kitne|kahan|kidhar|kuch|sab|koi|mujhe|mujhko|mera|meri|mere|tera|batao|bataiye|dikhao|samjhao|likho|chahiye|nahi|nhi|haan|namaste|dhanyawad|shukriya|accha|theek|thik|kar|karo|karna|karni|karne|karenge|karta|karti|sakte|sakta|sakti|hoga|hogi|honge|hoon|hun|raha|rahi|rahe|rha|rhi|chalu|mtlab|matlab|agar|toh|phir|bhi|sirf|bas|vala|wali|wale|mein|idhar|udhar|yaha|waha|banao|banado|bhejo|nikalo|konsa|kaunsa|haal\s+hai|list\s+karo|daal|isko|usmai|bolo|sunao|samjhe|de\s+do|kar\s+do)\b/i', $msg)) {
+        if (preg_match('/\b(kya|kyatum|tum|tumhe|tumhara|tumhari|aap|aapko|aapka|aapki|aapke|kaise|kaisa|kaisi|kyu|kyon|bhai|yaar|aaj|kal|abhi|kab|kaun|kitna|kitne|kahan|kidhar|kuch|sab|koi|mujhe|mujhko|mera|meri|mere|tera|batao|bataiye|dikhao|samjhao|likho|chahiye|nahi|nhi|haan|namaste|dhanyawad|shukriya|accha|theek|thik|kar|karo|karna|karni|karne|karenge|karta|karti|sakte|sakta|sakti|hoga|hogi|honge|hoon|hun|raha|rahi|rahe|rha|rhi|chalu|mtlab|matlab|agar|toh|phir|bhi|sirf|bas|vala|wali|wale|mein|idhar|udhar|yaha|waha|banao|banado|bhejo|nikalo|konsa|kaunsa|haal\s+hai|list\s+karo|daal|isko|usmai|bolo|sunao|samjhe|de\s+do|kar\s+do|itna|itni|zyada|bahut|madad|baat\s+kar\w*|hinglish|hineglish)\b/i', $msg)) {
             return [
                 'code'  => 'hi_latn',
                 'label' => 'Hinglish',
-                'rule'  => 'MIRROR LANGUAGE STRICTLY: Hinglish (natural conversational Hindi+English written in Roman/English letters only). Example tone: "Haan bilkul! Maine aapki expense report generate kar di hai...". Reply warmly in Hinglish using English alphabet ONLY — NEVER switch to Devanagari script and NEVER reply in pure formal English.',
+                'rule'  => 'MIRROR LANGUAGE STRICTLY: Hinglish (warm, polite, friendly Hindi+English written in Roman/English letters only). Tone: gentle, sweet, helpful — NEVER sound rude, sarcastic, or defensive. Example: "Haanji bilkul! Main aapki help karne ke liye ready hoon...". Reply strictly using English alphabet ONLY — NEVER switch to Devanagari, Gujarati, or Marathi script and NEVER mix Gujarati words.',
             ];
         }
 
@@ -1111,7 +1242,36 @@ PROMPT;
         // Ensure polite feminine first-person grammar across Hindi, Hinglish, and Marathi
         $replyText = $this->fixFemaleIndicGrammar($replyText);
 
-        if (($targetLang['code'] ?? 'en') !== 'en') {
+        $code = (string) ($targetLang['code'] ?? 'en');
+        if ($code === 'hi_latn' && (preg_match('/[\x{0900}-\x{0D7F}]/u', $replyText) || preg_match('/\b(chhe|tame|tamne|nathi|karvu|majama|kem\s*cho)\b/i', $replyText))) {
+            $rewrite = $this->ai->chatCompletion(
+                'Rewrite the assistant message strictly in natural conversational Hinglish (Hindi + English written using Latin/English letters ONLY). Remove all Gujarati or Devanagari characters and NEVER use Gujarati words like chhe/tame. Return ONLY the Hinglish message.',
+                [['role' => 'user', 'content' => $replyText]],
+                ['temperature' => 0.1, 'max_tokens' => 800]
+            );
+            if (! empty($rewrite['ok'])) {
+                $candidate = trim((string) ($rewrite['content'] ?? ''));
+                if ($candidate !== '' && ! preg_match('/[\x{0900}-\x{0D7F}]/u', $candidate)) {
+                    return $this->fixFemaleIndicGrammar($candidate);
+                }
+            }
+        }
+
+        if ($code === 'gu' && ! preg_match('/[\x{0A80}-\x{0AFF}]/u', $replyText)) {
+            $rewrite = $this->ai->chatCompletion(
+                'Translate the assistant message strictly into pure natural Gujarati (ગુજરાતી script only). NEVER include Hindi, Hinglish, or English sentences. Return ONLY the Gujarati message.',
+                [['role' => 'user', 'content' => $replyText]],
+                ['temperature' => 0.1, 'max_tokens' => 800]
+            );
+            if (! empty($rewrite['ok'])) {
+                $candidate = trim((string) ($rewrite['content'] ?? ''));
+                if ($candidate !== '' && preg_match('/[\x{0A80}-\x{0AFF}]/u', $candidate)) {
+                    return $candidate;
+                }
+            }
+        }
+
+        if ($code !== 'en') {
             return $replyText;
         }
 
@@ -1232,7 +1392,7 @@ PROMPT;
 
     private function looksLikeEventsOrScheduleQuery(string $msg): bool
     {
-        return (bool) preg_match('/(event|events|schedule|hackathon|competition|deadline|upcoming|इवेंट|इवेंट्स|कार्यक्रम|इव्हेंट|इव्हेंट्स|स्पर्धा|ઇવેન્ટ|ઇવેન્ટ્સ|કાર્યક્રમ|நிகழ்வு|நிகழ்வுகள்|ఈవెంట్|ಕಾರ್ಯಕ್ರಮ|ইভেন্ট|ਇਵੈਂਟ|ઇવેન્ટ\s*ક્યારે|लिस्ट\s*करो|कब\s*है)/iu', $msg);
+        return (bool) preg_match('/(event|events|schedule|hackathon|competition|deadline|upcoming|इवेंट|इवेंट्स|कार्यक्रम|इव्हेंट|इव्हेंट्स|स्पर्धा|प्रतियोगिता|ઇવેન્ટ|ઇવેન્ટ્સ|સ્પર્ધા|કાર્યક્રમ|நிகழ்வு|நிகழ்வுகள்|போட்டி|ఈవెంట్|పోటీ|ಕಾರ್ಯಕ್ರಮ|ಸ್ಪರ್ಧೆ|ইভেন্ট|প্রতিযোগিতা|প্ৰতিযোগিতা|ਇਵੈਂਟ|ਮੁਕਾਬਲਾ|प्रतियोगिताको|ઇવેન્ટ\s*ક્યારે|लिस्ट\s*करो|कब\s*है)/iu', $msg);
     }
 
     /**
@@ -1290,7 +1450,7 @@ PROMPT;
             return false;
         }
 
-        $platformPattern = '/\b(outplay|events?|compet\w*|hackathons?|rounds?|register|registrations?|teams?|kyc|submit|submissions?|judges?|rubrics?|marks|scores?|ranks?|results?|certificates?|passes?|qr|checkins?|expenses?|budget|audits?|logs?|students?|participat\w*|colleges?|presidents?|coordinators?|super\s*admins?|approval|approved|pending|forward|forwarded|verify|verified|reports?|pdf|csv|images?|imgs?|iamges?|photos?|pictures?|posters?|banners?|logos?|emblems?|badges?|flyers?|artwork|sketch|designs?|registered\s+for|another\s+student|platform)\b|स्पर्धा|इव्हेंट|इवेंट|अहवाल|रिपोर्ट|पीडीएफ|चित्र|फोटो|इमेज|तस्वीर|नोंदणी|प्रमाणपत्र|खर्च|लैब|सीट|डेडलाइन|पार्टिसिपेंट/iu';
+        $platformPattern = '/\b(outplay|events?|compet\w*|hackathons?|rounds?|register|registrations?|teams?|kyc|submit|submissions?|judges?|rubrics?|marks|scores?|ranks?|results?|certificates?|passes?|qr|checkins?|expenses?|budget|audits?|logs?|students?|participat\w*|colleges?|presidents?|coordinators?|super\s*admins?|approval|approved|pending|forward|forwarded|verify|verified|reports?|pdf|csv|images?|imgs?|iamges?|photos?|pictures?|posters?|banners?|logos?|emblems?|badges?|flyers?|artwork|sketch|designs?|registered\s+for|another\s+student|platform)\b|स्पर्धा|प्रतियोगिता|इव्हेंट|इवेंट|अहवाल|रिपोर्ट|पीडीएफ|चित्र|फोटो|इमेज|तस्वीर|नोंदणी|प्रमाणपत्र|खर्च|लैब|सीट|डेडलाइन|पार्टिसिपेंट|ઇવેન્ટ|સ્પર્ધા|પ્રમાણપત્ર|நிகழ்வு|போட்டி|சான்றிதழ்|ఈవెంట్|పోటీ|ಕಾರ್ಯಕ್ರಮ|ಸ್ಪರ್ಧೆ|ইভেন্ট|প্রতিযোগিতা|প্ৰতিযোগিতা|ਇਵੈਂਟ|ਮੁਕਾਬਲਾ/iu';
 
         return ! preg_match($platformPattern, $msg);
     }
@@ -1460,7 +1620,157 @@ PROMPT;
             'image_url'     => null,
             'images'        => [],
             'data_grounded' => true,
+            'lang'          => $targetLang['code'] ?? 'en',
+            'explicit_lang' => ! empty($targetLang['explicit']),
+            'speech_locale' => $this->resolveSpeechLocaleForCode((string) ($targetLang['code'] ?? 'en')),
         ];
+    }
+
+    private function detectDynamicRequestedLanguage(string $msg): ?array
+    {
+        $aliases = [
+            'maithli'       => ['mai', 'Maithili', 'Devanagari (मैथिली)'],
+            'maithili'      => ['mai', 'Maithili', 'Devanagari (मैथिली)'],
+            'mithila'       => ['mai', 'Maithili', 'Devanagari (मैथिली)'],
+            'bhojpuri'      => ['bho', 'Bhojpuri', 'Devanagari (भोजपुरी)'],
+            'bhojpri'       => ['bho', 'Bhojpuri', 'Devanagari (भोजपुरी)'],
+            'sanskrit'      => ['sa', 'Sanskrit', 'Devanagari (संस्कृतम्)'],
+            'sankrit'       => ['sa', 'Sanskrit', 'Devanagari (संस्कृतम्)'],
+            'sindhi'        => ['sd', 'Sindhi', 'native Sindhi script'],
+            'kashmiri'      => ['ks', 'Kashmiri', 'native Kashmiri script'],
+            'dogri'         => ['doi', 'Dogri', 'Devanagari (डोगरी)'],
+            'manipuri'      => ['mni', 'Manipuri', 'Meitei / native Manipuri script'],
+            'meitei'        => ['mni', 'Manipuri', 'Meitei / native Manipuri script'],
+            'santali'       => ['sat', 'Santali', 'native Santali / Ol Chiki or Devanagari'],
+            'bodo'          => ['brx', 'Bodo', 'Devanagari (बड़ो)'],
+            'tulu'          => ['tcy', 'Tulu', 'Kannada / native Tulu style'],
+            'kodava'        => ['kfa', 'Kodava', 'native Kodava style'],
+            'marwari'       => ['mwr', 'Marwari', 'Devanagari (मारवाड़ी)'],
+            'marwadi'       => ['mwr', 'Marwari', 'Devanagari (मारवाड़ी)'],
+            'rajasthani'    => ['raj', 'Rajasthani', 'Devanagari (राजस्थानी)'],
+            'haryanvi'      => ['bgc', 'Haryanvi', 'Devanagari (हरियाणवी)'],
+            'harayanvi'     => ['bgc', 'Haryanvi', 'Devanagari (हरियाणवी)'],
+            'awadhi'        => ['awa', 'Awadhi', 'Devanagari (अवधी)'],
+            'magahi'        => ['mag', 'Magahi', 'Devanagari (मगही)'],
+            'chhattisgarhi' => ['hne', 'Chhattisgarhi', 'Devanagari (छत्तीसगढ़ी)'],
+            'garhwali'      => ['gbm', 'Garhwali', 'Devanagari (गढ़वाली)'],
+            'kumaoni'       => ['kfy', 'Kumaoni', 'Devanagari (कुमाऊँनी)'],
+            'bundeli'       => ['bns', 'Bundeli', 'Devanagari (बुन्देली)'],
+            'kutchi'        => ['kfr', 'Kutchi', 'Gujarati / Devanagari'],
+            'dutch'         => ['nl', 'Dutch', 'Dutch'],
+            'polish'        => ['pl', 'Polish', 'Polish'],
+            'swedish'       => ['sv', 'Swedish', 'Swedish'],
+            'norwegian'     => ['no', 'Norwegian', 'Norwegian'],
+            'danish'        => ['da', 'Danish', 'Danish'],
+            'finnish'       => ['fi', 'Finnish', 'Finnish'],
+            'greek'         => ['el', 'Greek', 'Greek script'],
+            'hebrew'        => ['he', 'Hebrew', 'Hebrew script'],
+            'persian'       => ['fa', 'Persian', 'Persian script'],
+            'farsi'         => ['fa', 'Persian', 'Persian script'],
+            'pashto'        => ['ps', 'Pashto', 'Pashto script'],
+            'swahili'       => ['sw', 'Swahili', 'Swahili'],
+            'zulu'          => ['zu', 'Zulu', 'Zulu'],
+            'amharic'       => ['am', 'Amharic', 'Geʽez script'],
+            'yoruba'        => ['yo', 'Yoruba', 'Yoruba'],
+            'malay'         => ['ms', 'Malay', 'Malay'],
+            'tagalog'       => ['tl', 'Filipino', 'Filipino'],
+            'filipino'      => ['tl', 'Filipino', 'Filipino'],
+            'ukrainian'     => ['uk', 'Ukrainian', 'Cyrillic'],
+            'czech'         => ['cs', 'Czech', 'Czech'],
+            'romanian'      => ['ro', 'Romanian', 'Romanian'],
+            'hungarian'     => ['hu', 'Hungarian', 'Hungarian'],
+            'turkish'       => ['tr', 'Turkish', 'Turkish'],
+            'indonesian'    => ['id', 'Indonesian', 'Indonesian'],
+            'vietnamese'    => ['vi', 'Vietnamese', 'Vietnamese'],
+            'latin'         => ['la', 'Latin', 'Latin'],
+            'burmese'       => ['my', 'Burmese', 'Burmese script'],
+            'khmer'         => ['km', 'Khmer', 'Khmer script'],
+            'lao'           => ['lo', 'Lao', 'Lao script'],
+            'tibetan'       => ['bo', 'Tibetan', 'Tibetan script'],
+            'cantonese'     => ['zh', 'Cantonese', 'Traditional Chinese'],
+        ];
+
+        $candidate = '';
+        if (preg_match('/\b(?:speak|talk|reply|answer|chat|write|converse|respond)\s+(?:to\s+me\s+)?(?:in\s+)?([a-z]{3,22})\b/i', $msg, $m)) {
+            $candidate = strtolower($m[1]);
+        } elseif (preg_match('/\b([a-z]{3,22})\s+(?:me|mein|ma|madhe|il|lo|vich|te)\s+(?:bol\w*|baat|reply|speak|chat|bata\w*)\b/i', $msg, $m)) {
+            $candidate = strtolower($m[1]);
+        } elseif (preg_match('/\bin\s+([a-z]{4,22})\b/i', $msg, $m)) {
+            $w = strtolower($m[1]);
+            if (isset($aliases[$w])) {
+                $candidate = $w;
+            }
+        }
+
+        if ($candidate === '') {
+            return null;
+        }
+
+        $nonLanguageWords = [
+            'detail', 'details', 'short', 'brief', 'simple', 'points', 'bullet', 'bullets', 'table', 'plain',
+            'general', 'code', 'json', 'text', 'list', 'steps', 'easy', 'fast', 'good', 'clear', 'voice',
+            'audio', 'outplay', 'public', 'guest', 'mode', 'chat', 'help', 'this', 'that', 'what', 'more',
+            'full', 'here', 'mind', 'fact', 'case', 'time', 'line', 'home', 'page', 'turn', 'part', 'step',
+            'form', 'work', 'test', 'play', 'make', 'know', 'need', 'find', 'show', 'give', 'take', 'wait',
+            'well', 'next', 'last', 'only', 'just', 'very', 'some', 'many', 'each', 'both', 'same', 'sure',
+            'true', 'none', 'else', 'such', 'much', 'even', 'most', 'best', 'fine', 'soon', 'back', 'down',
+            'over', 'from', 'with', 'into', 'onto', 'upon', 'about', 'after', 'under', 'above', 'below',
+            'between', 'person', 'words', 'minute', 'seconds', 'hours', 'today', 'tomorrow', 'event', 'events',
+            'report', 'reports', 'labs', 'seat', 'seats', 'pass', 'score', 'marks', 'judge', 'team', 'college',
+            'student', 'admin', 'format', 'style', 'order', 'tone', 'another', 'other', 'every', 'first', 'second',
+        ];
+        if (in_array($candidate, $nonLanguageWords, true)) {
+            return null;
+        }
+
+        if (isset($aliases[$candidate])) {
+            [$code, $label, $script] = $aliases[$candidate];
+            return [
+                'code'     => $code,
+                'label'    => $label,
+                'rule'     => "LOCKED OUTPUT LANGUAGE: {$label} ({$script}). Write the ENTIRE response strictly in natural {$label} — NEVER reply in English.",
+                'explicit' => true,
+            ];
+        }
+
+        // Only match verified known language aliases so normal English phrases ("speak clearly", "write python") are never hijacked
+        return null;
+    }
+
+    private function resolveSpeechLocaleForCode(string $code): string
+    {
+        return match ($code) {
+            'hi', 'hi_latn', 'mai', 'bho', 'sa', 'awa', 'mag', 'hne', 'bgc', 'raj', 'mwr', 'doi', 'brx', 'kok' => 'hi-IN',
+            'mr', 'mr_latn' => 'mr-IN',
+            'ne'            => 'ne-NP',
+            'gu', 'gu_latn' => 'gu-IN',
+            'ta', 'ta_latn' => 'ta-IN',
+            'te', 'te_latn' => 'te-IN',
+            'kn', 'kn_latn', 'tcy', 'kfa' => 'kn-IN',
+            'ml', 'ml_latn' => 'ml-IN',
+            'bn', 'bn_latn', 'as' => 'bn-IN',
+            'pa', 'pa_latn' => 'pa-IN',
+            'or'            => 'or-IN',
+            'si'            => 'si-LK',
+            'ur'            => 'ur-PK',
+            'ar', 'fa'      => 'ar-SA',
+            'ja'            => 'ja-JP',
+            'ko'            => 'ko-KR',
+            'zh'            => 'zh-CN',
+            'th'            => 'th-TH',
+            'ru', 'uk'      => 'ru-RU',
+            'es'            => 'es-ES',
+            'fr'            => 'fr-FR',
+            'de'            => 'de-DE',
+            'pt'            => 'pt-BR',
+            'it'            => 'it-IT',
+            'nl'            => 'nl-NL',
+            'pl'            => 'pl-PL',
+            'tr'            => 'tr-TR',
+            'id'            => 'id-ID',
+            'vi'            => 'vi-VN',
+            default         => 'en-IN',
+        };
     }
 
     /**
@@ -1520,10 +1830,15 @@ PROMPT;
         }
 
         $nowIst = date('l, d F Y, h:i A') . ' IST';
+        $langCode = (string) ($targetLang['code'] ?? 'en');
+        $grammarRule = in_array($langCode, ['en', 'hi', 'hi_latn', 'mr', 'mr_latn'], true)
+            ? 'When speaking Hindi, Hinglish, or Marathi, ALWAYS use natural feminine self-reference grammar ("samjhati hoon", "bata rahi hoon", "kar sakti hoon", "कर सकती हूँ", "बता रही हूँ", "सांगते" — NEVER masculine "samjhata hoon", "sakta hoon", "raha hoon", or "bhai/bro" slang). '
+            : 'Use natural polite feminine self-reference grammar strictly in the locked target language — NEVER mix Hindi, Hinglish, or Marathi words into the response. ';
+
         $sys = "You are OUTPLAY AI Assistant — a friendly female ChatGPT-style assistant. "
             . "Current Real-Time Date & Time: {$nowIst}. "
             . "{$targetLang['rule']} "
-            . 'When speaking Hindi, Hinglish, Marathi, or any Indian language, ALWAYS use natural feminine self-reference grammar ("samjhati hoon", "bata rahi hoon", "kar sakti hoon", "कर सकती हूँ", "बता रही हूँ", "सांगते" — NEVER masculine "samjhata hoon", "sakta hoon", "raha hoon", or "bhai/bro" slang). '
+            . $grammarRule
             . 'Answer clearly, accurately, and concisely in clean Markdown. If asked for today\'s date, day, year, or time, use the exact Current Real-Time Date & Time provided above. Never return JSON.'
             . $howToGuide;
 
@@ -1573,6 +1888,7 @@ PROMPT;
                 'provider' => $res['provider'] ?? '',
                 'model'    => $res['model'] ?? '',
                 'lang'     => $targetLang['code'],
+                'explicit' => ! empty($targetLang['explicit']),
             ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
         ]);
 
@@ -1591,6 +1907,9 @@ PROMPT;
             'image_url'     => null,
             'images'        => [],
             'data_grounded' => false,
+            'lang'          => $targetLang['code'] ?? 'en',
+            'explicit_lang' => ! empty($targetLang['explicit']),
+            'speech_locale' => $this->resolveSpeechLocaleForCode((string) ($targetLang['code'] ?? 'en')),
         ];
     }
 
@@ -1627,9 +1946,13 @@ PROMPT;
         $roleDisplay = (string) ($actor['role_display'] ?? 'User');
 
         $nowIst    = date('l, d F Y, h:i A') . ' IST';
+        $langCode  = (string) ($targetLang['code'] ?? 'en');
+        $greetGrammar = in_array($langCode, ['en', 'hi', 'hi_latn', 'mr', 'mr_latn'], true)
+            ? 'When greeting in Hindi/Hinglish/Marathi, always use feminine self-reference grammar ("kar sakti hoon", "bata rahi hoon", "कर सकती हूँ" — never masculine "raha hoon"/"sakta hoon"). '
+            : 'Use natural feminine self-reference grammar strictly in the locked target language without mixing Hindi or Hinglish words. ';
         $sysPrompt = "You are the OUTPLAY Intelligent AI Assistant (friendly female assistant) talking to {$firstName} ({$roleDisplay}). "
             . "Current Real-Time Date & Time: {$nowIst}. "
-            . "{$targetLang['rule']} When greeting in Hindi/Hinglish/Marathi, always use feminine self-reference grammar (\"kar sakti hoon\", \"bata rahi hoon\", \"कर सकती हूँ\" — never masculine \"raha hoon\"/\"sakta hoon\"). Reply warmly, naturally, and concisely in 1-2 short sentences matching their greeting and offering help with OUTPLAY events, registrations, evaluations, or reports. "
+            . "{$targetLang['rule']} {$greetGrammar}Reply warmly, naturally, and concisely in 1-2 short sentences matching their greeting and offering help with OUTPLAY events, registrations, evaluations, or reports. "
             . 'NEVER mention permissions, access restrictions, images, or internal rules.';
 
         $res = $this->ai->chatCompletion(
@@ -1695,6 +2018,7 @@ PROMPT;
                 'provider' => $res['provider'] ?? ($status['provider'] ?? ''),
                 'model'    => $res['model'] ?? ($status['model'] ?? ''),
                 'lang'     => $targetLang['code'],
+                'explicit' => ! empty($targetLang['explicit']),
             ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
         ]);
 
@@ -1713,6 +2037,9 @@ PROMPT;
             'image_url'     => null,
             'images'        => [],
             'data_grounded' => false,
+            'lang'          => $targetLang['code'] ?? 'en',
+            'explicit_lang' => ! empty($targetLang['explicit']),
+            'speech_locale' => $this->resolveSpeechLocaleForCode((string) ($targetLang['code'] ?? 'en')),
         ];
     }
 

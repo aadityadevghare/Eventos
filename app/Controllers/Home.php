@@ -166,7 +166,7 @@ class Home extends BaseController
             'metaKeywords'    => 'OUTPLAY, hackathon evaluation platform, campus competition management, anonymous blind judging, 3D laboratory seat allocation, QR certificate verification',
             'canonicalUrl'    => $homeUrl,
             'metaRobots'      => 'index, follow, max-image-preview:large, max-snippet:-1',
-            'ogImage'         => base_url('assets/img/outplay/hero-code-sprint.jpg'),
+            'ogImage'         => base_url('assets/img/outplay/hackathon-solo.jpg'),
             'structuredData'  => $structuredData,
             'events'          => $events,
             'stats'           => $stats,

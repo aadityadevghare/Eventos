@@ -44,8 +44,9 @@ class EventPassModel extends Model
     public function findWithEvent(int $passId): ?array
     {
         $row = $this->db->table($this->table . ' ep')
-            ->select('ep.*, e.title AS event_title')
+            ->select('ep.*, e.title AS event_title, r.approval_status AS registration_approval_status')
             ->join('events e', 'e.id = ep.event_id')
+            ->join('registrations r', 'r.id = ep.registration_id', 'left')
             ->where('ep.id', $passId)
             ->get()
             ->getRowArray();

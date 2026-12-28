@@ -198,10 +198,13 @@ class DatabaseQueryService
         $error               = null;
         $missingIsSchemaMiss = false;
 
-        // Detect comma-separated tables in FROM clause (e.g. FROM users, roles) which could bypass JOIN scanning
         $keywordsStop = 'WHERE|GROUP|ORDER|HAVING|LIMIT|UNION|EXCEPT|INTERSECT|ON|USING|INNER|LEFT|RIGHT|CROSS|FULL|OUTER|NATURAL|JOIN|SET|VALUES';
+        $pattern      = '/\b(FROM|JOIN)\s+(?!\()(`?[a-zA-Z_][a-zA-Z0-9_]*`?)(?:\s+(?:AS\s+)?(?!(?:' . $keywordsStop . ')\b)([a-zA-Z_][a-zA-Z0-9_]*))?/i';
 
-        $pattern = '/\b(FROM|JOIN)\s+(?!\()(`?[a-zA-Z_][a-zA-Z0-9_]*`?)(?:\s+(?:AS\s+)?(?!(?:' . $keywordsStop . ')\b)([a-zA-Z_][a-zA-Z0-9_]*))?/i';
+        // Reject comma-separated table joins (e.g. FROM events e, users u) before & after table rewriting
+        if (preg_match('/\bFROM\s+`?[a-zA-Z_][a-zA-Z0-9_]*`?(?:\s+(?:AS\s+)?`?[a-zA-Z_][a-zA-Z0-9_]*`?)?\s*,\s*(?:`?[a-zA-Z_][a-zA-Z0-9_]*`?|\()/i', $maskedSql)) {
+            return ['ok' => false, 'unauthorized' => true, 'error' => 'Please use explicit JOIN syntax instead of comma-separated tables.'];
+        }
 
         $rewritten = preg_replace_callback($pattern, function ($m) use ($policies, $cteNames, $actorRole, &$bindings, &$error, &$missingIsSchemaMiss) {
             if ($error !== null) {
@@ -242,17 +245,9 @@ class DatabaseQueryService
             return ['ok' => false, 'unauthorized' => ! $missingIsSchemaMiss, 'error' => $error];
         }
 
-        // Also disallow comma-joins after a rewritten FROM/JOIN derived table like `FROM (...) AS `e`, users u`
-        // without falsely flagging `SELECT COALESCE(...) AS col_alias, next_col`!
-        $fromPos = stripos((string) $rewritten, 'FROM');
-        if ($fromPos !== false) {
-            $fromTail = substr((string) $rewritten, $fromPos);
-            $clauseEnd = preg_match('/\b(WHERE|GROUP\s+BY|HAVING|ORDER\s+BY|LIMIT|UNION)\b/i', $fromTail, $cm, PREG_OFFSET_CAPTURE)
-                ? substr($fromTail, 0, $cm[0][1])
-                : $fromTail;
-            if (preg_match('/\)\s+AS\s+`?[a-zA-Z_][a-zA-Z0-9_]*`?\s*,\s*`?[a-zA-Z_]/i', $clauseEnd)) {
-                return ['ok' => false, 'unauthorized' => true, 'error' => 'Please use explicit JOIN syntax instead of comma-separated tables.'];
-            }
+        // Also reject comma-joins after any rewritten derived table `(SELECT ...) AS `alias`, other_table`
+        if (preg_match('/\)\s+AS\s+`[a-zA-Z_][a-zA-Z0-9_]*`\s*,\s*(?:`?[a-zA-Z_][a-zA-Z0-9_]*`?|\()/i', (string) $rewritten)) {
+            return ['ok' => false, 'unauthorized' => true, 'error' => 'Please use explicit JOIN syntax instead of comma-separated tables.'];
         }
 
         return [

@@ -78,17 +78,24 @@ class RoundController extends BaseController
             return redirect()->back()->with('error', 'Round not found.');
         }
 
+        $roundName = trim((string) $this->request->getPost('round_name'));
+        $maxMarks  = (float) ($this->request->getPost('max_marks') !== '' && $this->request->getPost('max_marks') !== null ? $this->request->getPost('max_marks') : 100);
+        $weightage = (float) ($this->request->getPost('weightage') !== '' && $this->request->getPost('weightage') !== null ? $this->request->getPost('weightage') : 100);
+        if ($roundName === '' || $maxMarks <= 0 || $weightage < 0 || $weightage > 100) {
+            return redirect()->back()->with('error', 'Round name is required, max marks must be > 0, and weightage must be between 0 and 100.');
+        }
+
         $isFinal = $this->request->getPost('is_final_round') ? 1 : 0;
         if ($isFinal) {
             $this->roundModel->clearFinalFlag((int) $round['event_id']);
         }
 
         $this->roundModel->update($roundId, [
-            'round_name'          => trim((string) $this->request->getPost('round_name')),
+            'round_name'          => $roundName,
             'description'         => trim((string) $this->request->getPost('description')),
             'submission_deadline' => $this->request->getPost('submission_deadline') ? date('Y-m-d H:i:s', strtotime((string) $this->request->getPost('submission_deadline'))) : $round['submission_deadline'],
-            'max_marks'           => (float) ($this->request->getPost('max_marks') ?: 100),
-            'weightage'           => (float) ($this->request->getPost('weightage') ?: 100),
+            'max_marks'           => $maxMarks,
+            'weightage'           => $weightage,
             'judges_required'     => max(1, (int) ($this->request->getPost('judges_required') ?: 2)),
             'qualification_type'  => (string) ($this->request->getPost('qualification_type') ?: 'all'),
             'qualification_value' => $this->request->getPost('qualification_value') !== '' ? (float) $this->request->getPost('qualification_value') : null,

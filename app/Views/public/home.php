@@ -173,41 +173,77 @@ $resolveEventFallbackImage = static function (array $ev): string {
 
             <div class="col-lg-6 col-xl-5">
                 <div id="opHeroCollage" class="op-hero-collage" data-op-parallax="0.045">
+                    <div class="op-collage-orbit" aria-hidden="true"></div>
+                    <canvas id="opHeroMotionCanvas" class="op-hero-canvas" aria-hidden="true"></canvas>
+
                     <div class="op-collage-main op-corner-box op-hero-tilt">
                         <span class="op-corner-tr" aria-hidden="true"></span>
                         <span class="op-corner-bl" aria-hidden="true"></span>
                         <img
+                            id="opHeroMainImg"
                             src="<?= base_url('assets/img/outplay/hackathon-solo.jpg') ?>"
                             alt="Developers competing in a dimly lit hackathon arena"
                             fetchpriority="high"
                             decoding="async"
                         >
                         <div class="op-collage-scrim"></div>
+                        <span class="op-collage-sheen" aria-hidden="true"></span>
                         <div class="op-collage-caption">
-                            <span class="op-collage-tag">LIVE ARENA // COMPETITIONS</span>
-                            <div class="op-collage-title">Build. Pitch. Outplay.</div>
+                            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">
+                                <span id="opHeroMainTag" class="op-collage-tag mb-0">LIVE ARENA // COMPETITIONS</span>
+                                <div id="opHeroDots" class="op-collage-dots" role="tablist" aria-label="Hero showcase scenes">
+                                    <button type="button" class="op-collage-dot is-active" data-slide="0" data-src="<?= base_url('assets/img/outplay/hackathon-solo.jpg') ?>" data-tag="LIVE ARENA // COMPETITIONS" data-title="Build. Pitch. Outplay." data-mode="HACKATHON MODE" aria-label="Live Arena"></button>
+                                    <button type="button" class="op-collage-dot" data-slide="1" data-src="<?= base_url('assets/img/outplay/ai-ml-neural.jpg') ?>" data-tag="TRACK 01 // AI &amp; CODING" data-title="Code. Train. Ship." data-mode="NEURAL SPRINT" aria-label="AI and Coding"></button>
+                                    <button type="button" class="op-collage-dot" data-slide="2" data-src="<?= base_url('assets/img/outplay/esports-rigs.jpg') ?>" data-tag="TRACK 02 // ESPORTS ARENA" data-title="Queue. Clash. Win." data-mode="ESPORTS FINALS" aria-label="Esports Arena"></button>
+                                    <button type="button" class="op-collage-dot" data-slide="3" data-src="<?= base_url('assets/img/outplay/pitch-stage.jpg') ?>" data-tag="TRACK 03 // PITCH STAGE" data-title="Present. Impress. Lead." data-mode="STAGE SHOWCASE" aria-label="Pitch Stage"></button>
+                                </div>
+                            </div>
+                            <div id="opHeroMainTitle" class="op-collage-title">Build. Pitch. Outplay.</div>
+                        </div>
+                        <div class="op-collage-progress" aria-hidden="true"><span id="opHeroProgressBar"></span></div>
+                    </div>
+
+                    <!-- Top-Right Cyber Trophy Floating Badge -->
+                    <div class="op-collage-float op-collage-float-top op-motion-trophy-card op-hero-tilt">
+                        <span class="op-collage-sheen" aria-hidden="true"></span>
+                        <div class="op-trophy-halo" aria-hidden="true"></div>
+                        <div class="op-trophy-icon-wrap" aria-hidden="true">
+                            <svg class="op-cyber-trophy" viewBox="0 0 64 64" width="44" height="44" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                <defs>
+                                    <linearGradient id="opTrophyGrad" x1="12" y1="8" x2="52" y2="56" gradientUnits="userSpaceOnUse">
+                                        <stop offset="0%" stop-color="#FF5A60"/>
+                                        <stop offset="55%" stop-color="#D9222A"/>
+                                        <stop offset="100%" stop-color="#8B1117"/>
+                                    </linearGradient>
+                                    <linearGradient id="opTrophyRim" x1="18" y1="10" x2="46" y2="42" gradientUnits="userSpaceOnUse">
+                                        <stop offset="0%" stop-color="#FFE29A"/>
+                                        <stop offset="100%" stop-color="#FF4750"/>
+                                    </linearGradient>
+                                </defs>
+                                <path d="M20 12H44V26C44 33.7 38.6 39 32 39C25.4 39 20 33.7 20 26V12Z" fill="url(#opTrophyGrad)" stroke="url(#opTrophyRim)" stroke-width="2"/>
+                                <path d="M20 16H12C12 24 14.5 29 20.5 30" stroke="#FF6B72" stroke-width="2" stroke-linecap="round"/>
+                                <path d="M44 16H52C52 24 49.5 29 43.5 30" stroke="#FF6B72" stroke-width="2" stroke-linecap="round"/>
+                                <path d="M32 39V47M23 52H41M26 47H38L40 52H24L26 47Z" stroke="#F2F2ED" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                                <polygon points="32,17 34.4,22 39.8,22.7 35.8,26.5 36.8,31.8 32,29.2 27.2,31.8 28.2,26.5 24.2,22.7 29.6,22" fill="#FFE8A3"/>
+                            </svg>
+                        </div>
+                        <div class="op-trophy-meta">
+                            <span class="op-motion-kicker"><span class="op-float-dot" aria-hidden="true"></span>CHAMPIONSHIP</span>
+                            <div class="op-motion-title">FAIR &bull; VERIFIED</div>
                         </div>
                     </div>
 
-                    <button type="button" class="op-collage-float op-collage-float-top op-hero-tilt op-collage-swap" data-tag="TRACK 01 // CODE &amp; CYBER" aria-label="Swap Coding and Cyber card into hero spotlight">
-                        <img
-                            src="<?= base_url('assets/img/outplay/hero-code-sprint.jpg?v=2') ?>"
-                            alt="Dual-monitor software engineering and cybersecurity sprint workstation"
-                            decoding="async"
-                        >
-                        <div class="op-collage-scrim"></div>
-                        <span class="op-float-label">CODING &amp; CYBER</span>
-                    </button>
-
-                    <button type="button" class="op-collage-float op-collage-float-bottom op-hero-tilt op-collage-swap" data-tag="TRACK 02 // HARDWARE &amp; AI" aria-label="Swap Hardware and AI card into hero spotlight">
-                        <img
-                            src="<?= base_url('assets/img/outplay/hero-robotics-ai.jpg?v=2') ?>"
-                            alt="Precision carbon robotic arm testing an AI neural microchip"
-                            decoding="async"
-                        >
-                        <div class="op-collage-scrim"></div>
-                        <span class="op-float-label">HARDWARE &amp; AI</span>
-                    </button>
+                    <!-- Bottom-Left Animated Motion Arena Card -->
+                    <div class="op-collage-float op-collage-float-bottom op-motion-eq-card op-hero-tilt">
+                        <span class="op-collage-sheen" aria-hidden="true"></span>
+                        <div class="op-eq-bars" aria-hidden="true">
+                            <span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+                        </div>
+                        <div class="op-eq-meta">
+                            <span class="op-motion-kicker"><span class="op-float-dot" aria-hidden="true"></span>LIVE ENGINE</span>
+                            <div id="opHeroMotionMode" class="op-motion-title">HACKATHON MODE</div>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>

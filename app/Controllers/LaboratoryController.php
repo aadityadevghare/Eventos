@@ -224,7 +224,8 @@ class LaboratoryController extends BaseController
 
         $imgFile = $this->request->getFile('lab_image');
         if ($imgFile && $imgFile->isValid() && ! $imgFile->hasMoved()) {
-            $up = (new FileUploadService($this->db))->storePublic($imgFile, 'labs', ['png', 'jpg', 'jpeg', 'webp'], 8192);
+            $uploadSvc = new FileUploadService($this->db);
+            $up        = $uploadSvc->storePublic($imgFile, 'labs', ['png', 'jpg', 'jpeg', 'webp'], 8192);
             if (! $up['ok']) {
                 return redirect()->back()->with('error', $up['error']);
             }
@@ -232,7 +233,7 @@ class LaboratoryController extends BaseController
             $analysis = $analyzer->analyzeLabImage($absPath);
 
             if (! $analysis['ok']) {
-                @unlink($absPath);
+                $uploadSvc->deletePublic($up['relative_path']);
                 return redirect()->back()->withInput()->with('error', 'AI Lab Image Check Failed: ' . $analysis['reason'] . ' Please resubmit a clearer lab image.');
             }
 
@@ -262,6 +263,10 @@ class LaboratoryController extends BaseController
             'has_front_screen' => $geo['has_front_screen'] ?? true,
             'layout_label'     => $geo['layout_label'] ?? 'Computer Lab',
         ]);
+
+        if (! empty($lab['lab_image_path']) && $imagePath !== $lab['lab_image_path']) {
+            (new FileUploadService($this->db))->deletePublic((string) $lab['lab_image_path']);
+        }
 
         $this->db->transStart();
         $labId = (int) $this->labModel->insert([
@@ -319,7 +324,8 @@ class LaboratoryController extends BaseController
             return redirect()->back()->with('error', 'Please choose a valid lab photo or floor plan (PNG/JPG/WEBP).');
         }
 
-        $up = (new FileUploadService($this->db))->storePublic($imgFile, 'labs', ['png', 'jpg', 'jpeg', 'webp'], 8192);
+        $uploadSvc = new FileUploadService($this->db);
+        $up        = $uploadSvc->storePublic($imgFile, 'labs', ['png', 'jpg', 'jpeg', 'webp'], 8192);
         if (! $up['ok']) {
             return redirect()->back()->with('error', $up['error']);
         }
@@ -328,7 +334,7 @@ class LaboratoryController extends BaseController
         $analysis = (new LabAiAnalyzerService())->analyzeLabImage($absPath);
 
         if (! $analysis['ok']) {
-            @unlink($absPath);
+            $uploadSvc->deletePublic($up['relative_path']);
             $this->labModel->update($labId, [
                 'ai_status'   => 'rejected',
                 'ai_feedback' => $analysis['reason'],
@@ -405,6 +411,10 @@ class LaboratoryController extends BaseController
             'has_front_screen' => $analysis['has_front_screen'] ?? true,
             'layout_label'     => $analysis['layout_label'] ?? 'Photo-Extracted Lab Structure',
         ]);
+
+        if (! empty($lab['lab_image_path']) && $imagePath !== $lab['lab_image_path']) {
+            (new FileUploadService($this->db))->deletePublic((string) $lab['lab_image_path']);
+        }
 
         $this->db->transStart();
         $this->labModel->update($labId, [
@@ -587,6 +597,10 @@ class LaboratoryController extends BaseController
         $distributionMode = $options['distribution_mode'] ?? 'balanced';
         $includePending   = (bool) ($options['include_pending'] ?? false);
         $includeAllStaff  = (bool) ($options['include_all_staff'] ?? false);
+
+        if (! empty($lab['lab_image_path']) && $imagePath !== $lab['lab_image_path']) {
+            (new FileUploadService($this->db))->deletePublic((string) $lab['lab_image_path']);
+        }
 
         $this->db->transStart();
 
@@ -911,6 +925,9 @@ class LaboratoryController extends BaseController
         if (! $seat) {
             return redirect()->back()->with('error', 'Selected workstation was not found.');
         }
+        if ((int) ($seat['is_available'] ?? 1) !== 1) {
+            return redirect()->back()->with('error', 'Selected workstation is disabled/unavailable for assignment.');
+        }
         $labId = (int) $seat['laboratory_id'];
 
         $userRow = $this->labModel->findUserWithRoleName($userId);
@@ -942,6 +959,7 @@ class LaboratoryController extends BaseController
         };
 
         $now = date('Y-m-d H:i:s');
+
         $this->db->transStart();
         $this->seatModel->update($seatId, [
             'seat_type'    => $mappedSeatType,
